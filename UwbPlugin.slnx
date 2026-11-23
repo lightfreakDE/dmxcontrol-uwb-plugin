@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="UwbPlugin.Tests/UwbPlugin.Tests.csproj" />
+  <Project Path="UwbPlugin/UwbPlugin.csproj" />
+</Solution>

@@ -1,0 +1,139 @@
+using System;
+using UwbPlugin.Core;
+
+namespace UwbPlugin.Tests
+{
+    internal static class AimingTests
+    {
+        private static HeadConfig Truth(bool standing, int ps, int ts, double panZero, double tiltOffset) => new HeadConfig
+        {
+            X = 2,
+            Y = 3,
+            Z = standing ? 0.3 : 5.5,
+            Standing = standing,
+            PanSign = ps,
+            TiltSign = ts,
+            PanZero = panZero,
+            TiltOffset = tiltOffset,
+            PanMin = -270,
+            PanMax = 270,
+            TiltMin = -135,
+            TiltMax = 135
+        };
+
+        public static void Run(Action<bool, string> check)
+        {
+            RoundTrip(check);
+            Calibration(check);
+            Limits(check);
+            ConfigRoundTrip(check);
+            AnchorSeen(check);
+        }
+
+        private static void RoundTrip(Action<bool, string> check)
+        {
+            bool ok = true;
+            int reached = 0;
+            var rnd = new Random(7);
+            foreach (bool standing in new[] { false, true })
+                foreach (int ps in new[] { 1, -1 })
+                    foreach (int ts in new[] { 1, -1 })
+                    {
+                        var h = Truth(standing, ps, ts, 40, ts * 20);
+                        for (int i = 0; i < 200; i++)
+                        {
+                            var target = new Point3(rnd.NextDouble() * 10 - 2, rnd.NextDouble() * 8 - 2, standing ? 3 + rnd.NextDouble() * 2 : rnd.NextDouble() * 2);
+                            var r = Aiming.Aim(h, target);
+                            if (!r.Ok) continue;
+                            reached++;
+                            ok &= Aiming.Residual(h, target, r.Pan, r.Tilt) < 1e-4;
+                        }
+                    }
+            check(ok && reached > 1000, "aiming: beam direction hits the target for all mounts and signs (" + reached + " targets)");
+        }
+
+        private static void Calibration(Action<bool, string> check)
+        {
+            bool ok = true;
+            double worst = 0;
+            int combos = 0;
+            foreach (bool standing in new[] { false, true })
+                foreach (int ps in new[] { 1, -1 })
+                    foreach (int ts in new[] { 1, -1 })
+                    {
+                        var truth = Truth(standing, ps, ts, -65, ts * 90);
+                        double z = standing ? 3 : 0;
+                        var r1 = new Point3(5, 2, z);
+                        var r2 = new Point3(1, 7, z + 0.5);
+                        var a1 = Aiming.Aim(truth, r1);
+                        var a2 = Aiming.Aim(truth, r2);
+                        if (!a1.Ok || !a2.Ok) { ok = false; continue; }
+
+                        // the head as the plugin knows it: only position, mounting and the two reference measurements
+                        var h = new HeadConfig
+                        {
+                            X = truth.X, Y = truth.Y, Z = truth.Z, Standing = standing,
+                            PanMin = -270, PanMax = 270, TiltMin = -135, TiltMax = 135,
+                            Ref1X = r1.X, Ref1Y = r1.Y, Ref1Z = r1.Z, Ref1Pan = a1.Pan, Ref1Tilt = a1.Tilt,
+                            Ref2X = r2.X, Ref2Y = r2.Y, Ref2Z = r2.Z, Ref2Pan = a2.Pan, Ref2Tilt = a2.Tilt
+                        };
+                        var cal = Aiming.CalibrateTwoPoints(h, out double err);
+                        combos++;
+                        ok &= err < 1e-4;
+
+                        var rnd = new Random(3);
+                        for (int i = 0; i < 100; i++)
+                        {
+                            var target = new Point3(rnd.NextDouble() * 8, rnd.NextDouble() * 8, z + rnd.NextDouble());
+                            var a = Aiming.Aim(cal, target);
+                            if (!a.Ok) continue;
+                            // judge with the REAL head: does the beam reach the target?
+                            worst = Math.Max(worst, Aiming.Residual(truth, target, a.Pan, a.Tilt));
+                        }
+                    }
+            check(ok && combos == 8 && worst < 1e-4, "aiming: two reference points recover signs and zero direction (worst miss " + worst.ToString("0.0e+0") + " deg)");
+        }
+
+        private static void ConfigRoundTrip(Action<bool, string> check)
+        {
+            var cfg = UwbConfig.CreateDefault();
+            cfg.AimHeight = 1.7;
+            cfg.Heads.Add(new HeadConfig { Name = "Kopf A", DeviceId = "dev-1", X = 1.5, Y = 2.5, Z = 6, Standing = true, PanSign = -1, TiltSign = -1, PanZero = 33.5, TiltOffset = 90, TagId = 2, Ref2Pan = 12.5 });
+            var copy = cfg.Clone();
+            var h = copy.Heads.Count == 1 ? copy.Heads[0] : null;
+            check(h != null && h.Name == "Kopf A" && h.DeviceId == "dev-1" && h.Standing && h.PanSign == -1 && h.TiltSign == -1
+                  && h.PanZero == 33.5 && h.TiltOffset == 90 && h.TagId == 2 && h.Ref2Pan == 12.5 && copy.AimHeight == 1.7,
+                  "config: moving heads survive save/load (xml round trip)");
+        }
+
+        private static void AnchorSeen(Action<bool, string> check)
+        {
+            var cfg = UwbConfig.CreateDefault();
+            var t = new UwbTracker();
+            t.Configure(cfg);
+            t.ProcessLine("AT+RANGE=tid:0,mask:07,seq:1,range:(300,400,350,0,0,0,0,0),ancid:(0,1,2,-1,-1,-1,-1,-1)");
+            t.ProcessLine("AT+RANGE=tid:0,mask:05,seq:2,range:(300,0,350,0,0,0,0,0),ancid:(0,-1,2,-1,-1,-1,-1,-1)");
+            check(t.AnchorLastSeen.ContainsKey(0) && t.AnchorLastSeen.ContainsKey(1) && t.AnchorLastSeen.ContainsKey(2) && !t.AnchorLastSeen.ContainsKey(3),
+                  "anchors: last-seen time is tracked for every anchor id that reports a range");
+            var s1 = t.AnchorLastSeen[1];
+            System.Threading.Thread.Sleep(30);
+            t.ProcessLine("AT+RANGE=tid:0,mask:05,seq:3,range:(300,0,350,0,0,0,0,0),ancid:(0,-1,2,-1,-1,-1,-1,-1)");
+            check(t.AnchorLastSeen[1] == s1 && t.AnchorLastSeen[0] > s1, "anchors: a silent anchor keeps its old time stamp while the others advance");
+        }
+
+        private static void Limits(Action<bool, string> check)
+        {
+            var h = Truth(false, 1, 1, 0, 0);
+            h.TiltMin = 0;
+            h.TiltMax = 135;
+            var above = Aiming.Aim(h, new Point3(h.X + 1, h.Y, h.Z + 2)); // target above a hanging head
+            check(!above.Ok && above.Reason != null, "aiming: unreachable target is reported with a reason");
+
+            var h2 = Truth(false, 1, 1, 0, 0);
+            var target = new Point3(h2.X - 4, h2.Y, 0); // behind the zero direction: azimuth 180 degrees
+            var near170 = Aiming.Aim(h2, target, 170);
+            var nearM170 = Aiming.Aim(h2, target, -170);
+            check(near170.Ok && nearM170.Ok && near170.Pan > 0 && nearM170.Pan < 0, "aiming: pan solution closest to the previous pan is chosen (no needless turn)");
+        }
+    }
+}
