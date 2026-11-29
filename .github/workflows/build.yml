@@ -67,16 +67,6 @@ jobs:
       - name: Build the plugin
         run: dotnet build UwbPlugin/UwbPlugin.csproj -c Release -p:DmxcCopy=false -o dist/uwbplugin
 
-      - name: Summary
-        shell: pwsh
-        run: |
-          $dll = (Resolve-Path dist/uwbplugin/UwbPlugin.dll).Path
-          $refs = [Reflection.Assembly]::LoadFile($dll).GetReferencedAssemblies() |
-              Where-Object { $_.Name -match '^(Lumos|CommunityToolkit|Google|Grpc|WeifenLuo)' } |
-              Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Version)" }
-          Write-Host "::notice title=Built against DMXControl $env:DMXC_LIB_VERSION::$($refs -join ', ')"
-          "Built against the DMXControl $env:DMXC_LIB_VERSION plugin libraries.", '', ($refs | ForEach-Object { "- $_" }) >> $env:GITHUB_STEP_SUMMARY
-
       - name: Upload the plugin
         uses: actions/upload-artifact@v7
         with:
@@ -85,3 +75,15 @@ jobs:
             dist/uwbplugin/UwbPlugin.dll
             dist/uwbplugin/UwbPlugin.pdb
           if-no-files-found: error
+
+      - name: Summary
+        # Windows PowerShell: it can inspect the 32 bit assembly without loading it for execution
+        shell: powershell
+        run: |
+          $dll = (Resolve-Path dist/uwbplugin/UwbPlugin.dll).Path
+          $refs = [Reflection.Assembly]::ReflectionOnlyLoadFrom($dll).GetReferencedAssemblies() |
+              Where-Object { $_.Name -match '^(Lumos|CommunityToolkit|Google|Grpc|WeifenLuo)' } |
+              Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Version)" }
+          Write-Host "::notice title=Built against DMXControl $env:DMXC_LIB_VERSION::$($refs -join ', ')"
+          $text = @("Built against the DMXControl $env:DMXC_LIB_VERSION plugin libraries.", '') + ($refs | ForEach-Object { "- $_" })
+          $text | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
