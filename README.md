@@ -23,7 +23,7 @@ Die Zielwinkel der Lampen werden berechnet und angezeigt, aber **noch nicht an d
 
 - Windows, Visual Studio oder .NET SDK mit Unterstützung für `net48`
 - Ein gebautes DMXControl 3 (Debug), gegen das das Plugin kompiliert wird. Es ist x86.
-- Standardmäßig wird das Repo `lumos-git\Lumos` neben diesem Ordner erwartet (`..\Lumos\LumosGUI\bin\Debug`). Mit der Umgebungsvariable `DMXC_BIN` oder `/p:DmxcBin=...` (Pfad mit abschließendem Backslash) lässt sich das ändern.
+- Standardmäßig wird das DMXControl-Repo in einem Nachbarordner erwartet (`..\lumos-git\Lumos\LumosGUI\bin\Debug`, relativ zum Wurzelordner dieses Repos). Mit der Umgebungsvariable `DMXC_BIN` oder `/p:DmxcBin=...` (Pfad mit abschließendem Backslash) lässt sich das ändern.
 
 ## Bauen und installieren
 

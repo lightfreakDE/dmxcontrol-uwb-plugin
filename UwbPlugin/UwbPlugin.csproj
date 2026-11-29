@@ -13,11 +13,11 @@
     <Description>MaUWB (Makerfab) tracking plugin for DMXControl 3</Description>
     <!--
       DMXControl build output (Debug) the plugin compiles against and is copied to (into its Plugins folder).
-      Default: the lumos repository next to this one (lumos-git\Lumos\LumosGUI\bin\Debug).
+      Default: a folder lumos-git next to this repository (..\lumos-git\Lumos\LumosGUI\bin\Debug).
       Override with the DMXC_BIN environment variable or /p:DmxcBin=... (path with trailing backslash).
     -->
     <DmxcBin Condition="'$(DmxcBin)' == '' And '$(DMXC_BIN)' != ''">$(DMXC_BIN)</DmxcBin>
-    <DmxcBin Condition="'$(DmxcBin)' == ''">$(MSBuildThisFileDirectory)..\..\Lumos\LumosGUI\bin\Debug\</DmxcBin>
+    <DmxcBin Condition="'$(DmxcBin)' == ''">$(MSBuildThisFileDirectory)..\..\lumos-git\Lumos\LumosGUI\bin\Debug\</DmxcBin>
   </PropertyGroup>
 
   <ItemGroup>
