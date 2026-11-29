@@ -27,10 +27,14 @@ namespace UwbPlugin.Core
         public double RmsError { get; set; }
         public int AnchorsUsed { get; set; }
 
-        /// <summary>Normalized 0..1 values (0.5 = room center) ready for the PositionMaster Pan/Tilt faders.</summary>
-        public double Pan { get; set; }
-        public double Tilt { get; set; }
+
         public DateTime Timestamp { get; set; }
+
+        /// <summary>Position the lights aim at: <see cref="Filtered"/> plus the live floor offset of the tag.</summary>
+        public Point3 Aim { get; set; }
+
+        /// <summary>Live change of the aim height in meters.</summary>
+        public double HeightOffset { get; set; }
     }
 
     /// <summary>Turns text lines from the anchor into filtered, mapped tag positions.</summary>
@@ -103,7 +107,7 @@ namespace UwbPlugin.Core
             if (outside)
             {
                 warning = string.Format(CultureInfo.CurrentCulture, "Tag ausserhalb des Raumbereichs ({0:0.0} / {1:0.0} m): {2}",
-                    raw.X, raw.Y, cfg.OutsideHold ? "letzte Position wird gehalten." : "Wert wird am Rand des Raumbereichs begrenzt.");
+                    raw.X, raw.Y, cfg.OutsideHold ? "letzte Position wird gehalten." : "die Lampen zielen auf den Rand des Raumbereichs.");
                 if (cfg.OutsideHold)
                     solved = false; // keep the last position, do not count as a failed measurement
             }
@@ -125,7 +129,6 @@ namespace UwbPlugin.Core
 
             var filter = filters.GetOrAdd(frame.TagId, _ => new TagFilter { Deadband = cfg.Deadband, MaxSpeed = cfg.MaxSpeed });
             Point3 filtered = filter.Update(raw, now);
-            Map(cfg, filtered, out double pan, out double tilt);
 
             TagUpdated?.Invoke(new TagState
             {
@@ -134,8 +137,6 @@ namespace UwbPlugin.Core
                 Filtered = filtered,
                 RmsError = rms,
                 AnchorsUsed = meters.Count(m => anchors.Any(a => a.Id == m.Key)),
-                Pan = pan,
-                Tilt = tilt,
                 Timestamp = now
             });
             return true;
@@ -199,22 +200,12 @@ namespace UwbPlugin.Core
             return null;
         }
 
-        /// <summary>Maps a room position (meters) to PositionMaster fader values 0..1.</summary>
-        public static void Map(UwbConfig cfg, Point3 p, out double pan, out double tilt)
+        /// <summary>Limits a position to the room area (meters); the height is not changed.</summary>
+        public static Point3 ClampToRoom(UwbConfig cfg, Point3 p)
         {
-            double nx = Norm(p.X, cfg.RoomXMin, cfg.RoomXMax);
-            double ny = Norm(p.Y, cfg.RoomYMin, cfg.RoomYMax);
-            if (cfg.InvertX) nx = 1 - nx;
-            if (cfg.InvertY) ny = 1 - ny;
-            pan = cfg.SwapXY ? ny : nx;
-            tilt = cfg.SwapXY ? nx : ny;
-        }
-
-        private static double Norm(double v, double min, double max)
-        {
-            double span = max - min;
-            if (Math.Abs(span) < 1e-9) return 0.5;
-            return Math.Min(1, Math.Max(0, (v - min) / span));
+            double xmin = Math.Min(cfg.RoomXMin, cfg.RoomXMax), xmax = Math.Max(cfg.RoomXMin, cfg.RoomXMax);
+            double ymin = Math.Min(cfg.RoomYMin, cfg.RoomYMax), ymax = Math.Max(cfg.RoomYMin, cfg.RoomYMax);
+            return new Point3(Math.Min(xmax, Math.Max(xmin, p.X)), Math.Min(ymax, Math.Max(ymin, p.Y)), p.Z);
         }
     }
 }

@@ -108,13 +108,10 @@ namespace UwbPlugin.Tests
         private static void Mapping()
         {
             var cfg = new UwbConfig { RoomXMin = 0, RoomXMax = 10, RoomYMin = 0, RoomYMax = 8 };
-            UwbTracker.Map(cfg, new Point3(5, 2, 0), out double pan, out double tilt);
-            Check(Near(pan, 0.5, 1e-9) && Near(tilt, 0.25, 1e-9), "mapping: normal");
-            cfg.InvertX = true; cfg.SwapXY = true;
-            UwbTracker.Map(cfg, new Point3(2.5, 2, 0), out pan, out tilt);
-            Check(Near(pan, 0.25, 1e-9) && Near(tilt, 0.75, 1e-9), "mapping: invert X + swap");
-            UwbTracker.Map(cfg, new Point3(-100, 100, 0), out pan, out tilt);
-            Check(pan >= 0 && pan <= 1 && tilt >= 0 && tilt <= 1, "mapping: clamped outside room");
+            var inside = UwbTracker.ClampToRoom(cfg, new Point3(5, 2, 1.5));
+            Check(inside.X == 5 && inside.Y == 2 && inside.Z == 1.5, "room: a position inside is not changed");
+            var outside = UwbTracker.ClampToRoom(cfg, new Point3(-100, 100, 1.5));
+            Check(outside.X == 0 && outside.Y == 8 && outside.Z == 1.5, "room: a position outside is limited to the edge");
         }
 
         private static void TrackerEndToEnd()
@@ -131,7 +128,6 @@ namespace UwbPlugin.Tests
             var r = cfg.Anchors.Select(a => (int)Math.Round(Math.Sqrt((x - a.X) * (x - a.X) + (y - a.Y) * (y - a.Y) + 1.3 * 1.3) * 100)).ToArray();
             t.ProcessLine($"AT+RANGE=tid:0,mask:07,seq:1,range:({r[0]},{r[1]},{r[2]},0,0,0,0,0),ancid:(0,1,2,-1,-1,-1,-1,-1)");
             Check(last != null && Near(last.Filtered.X, 6, 0.02) && Near(last.Filtered.Y, 3, 0.02), "tracker: line -> position within 2 cm");
-            Check(last != null && Near(last.Pan, 0.6, 0.01) && Near(last.Tilt, 3.0 / 8.0, 0.01), "tracker: line -> pan/tilt");
         }
 
         private static void DeskTestWithDefaultHeights()
@@ -236,7 +232,7 @@ namespace UwbPlugin.Tests
                 if (hold)
                     Check(s == null && t.Diagnostics[0].Warning.Contains("ausserhalb"), "outside: hold mode keeps the last position and explains why");
                 else
-                    Check(s != null && Near(s.Pan, 1.0, 1e-9) && t.Diagnostics[0].Warning.Contains("ausserhalb"), "outside: clamp mode drives the master to the room edge");
+                    Check(s != null && UwbTracker.ClampToRoom(cfg, s.Filtered).X == cfg.RoomXMax && t.Diagnostics[0].Warning.Contains("ausserhalb"), "outside: clamp mode keeps tracking, the aim is the room edge");
                 Check(inside != null, "outside: position inside the room is reported normally");
             }
         }

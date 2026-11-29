@@ -29,6 +29,7 @@ namespace UwbPlugin.Tests
             ConfigRoundTrip(check);
             AnchorSeen(check);
             MasterFader(check);
+            Offsets(check);
         }
 
         private static void RoundTrip(Action<bool, string> check)
@@ -105,6 +106,34 @@ namespace UwbPlugin.Tests
             check(h != null && h.Name == "Kopf A" && h.DeviceId == "dev-1" && h.Standing && h.PanSign == -1 && h.TiltSign == -1
                   && h.PanZero == 33.5 && h.TiltOffset == 90 && h.TagId == 2 && h.Ref2Pan == 12.5 && copy.AimHeight == 1.7,
                   "config: moving heads survive save/load (xml round trip)");
+        }
+
+        private static void Offsets(Action<bool, string> check)
+        {
+            var store = new TagOffsetStore();
+            int events = 0;
+            store.Changed += _ => events++;
+
+            store.Set(1, EOffsetValue.X, 0.5, 2);
+            store.Set(1, EOffsetValue.Height, -9, 1);
+            var o = store.Get(1);
+            check(o.X == 0.5 && o.Z == -1 && store.Get(2).X == 0, "offsets: stored per tag and limited to the range");
+
+            store.Set(1, EOffsetValue.X, 0.5001, 2);
+            store.Set(1, EOffsetValue.Y, double.NaN, 2);
+            check(events == 2, "offsets: tiny changes and invalid values raise no event");
+
+            var p = o.Apply(new Point3(1, 2, 3));
+            store.Set(1, EOffsetValue.Smoothing, -1, 1);
+            check(p.X == 1.5 && p.Y == 2 && p.Z == 3 && store.Get(1).FollowTime(0.35) == 0 && Math.Abs(default(TagOffset).FollowTime(0.35) - 0.35) < 1e-9,
+                  "offsets: floor shift is applied, follow time never negative, zero means as configured");
+
+            check(TagOffsetStore.FromFader(0.5, 2) == 0 && TagOffsetStore.FromFader(0, 2) == -2 && TagOffsetStore.FromFader(1, 2) == 2 && TagOffsetStore.FromFader(7, 1) == 1,
+                  "offsets: macro fader middle is zero, the ends are minus and plus the range");
+
+            store.Reset(1);
+            var r = store.Get(1);
+            check(r.X == 0 && r.Y == 0 && r.Z == 0 && r.Smoothing == 0, "offsets: reset restores the configured values");
         }
 
         private static void MasterFader(Action<bool, string> check)

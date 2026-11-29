@@ -53,24 +53,12 @@ namespace UwbPlugin
         private static readonly Lazy<UwbService> instance = new Lazy<UwbService>(() => new UwbService());
         public static UwbService Instance => instance.Value;
 
-        private const double MIN_SEND_INTERVAL_S = 0.03; // max ~30 updates/s per tag
-        private const double MIN_DELTA = 0.0002;
-
         private readonly UwbTracker tracker = new UwbTracker();
         private readonly ConcurrentDictionary<int, TagState> latest = new ConcurrentDictionary<int, TagState>();
         private readonly ConcurrentDictionary<int, TagState> targets = new ConcurrentDictionary<int, TagState>();
         private CancellationTokenSource loopCts;
-        private readonly ConcurrentDictionary<int, SendState> sendStates = new ConcurrentDictionary<int, SendState>();
         private ILineSource source;
         private volatile UwbConfig snapshot;
-
-        private sealed class SendState
-        {
-            public DateTime LastSent;
-            public double Pan = -1, Tilt = -1;
-            public int InFlight;
-            public int OkCount;
-        }
 
         private DateTime runStart = DateTime.UtcNow;
 
@@ -107,12 +95,19 @@ namespace UwbPlugin
 
         public event Action<string> StatusChanged;
 
+        /// <summary>Live corrections per tag (set from DMXControl executors, runtime values).</summary>
+        public TagOffsetStore Offsets { get; } = new TagOffsetStore();
+
+        /// <summary>The macros DMXControl uses to set the offsets.</summary>
+        public TagOffsetMacros OffsetMacros { get; }
+
         /// <summary>Drives the PositionMaster of every head with the calculated angles.</summary>
         public HeadMasterOutput HeadOutput { get; }
 
         private UwbService()
         {
             HeadOutput = new HeadMasterOutput(this);
+            OffsetMacros = new TagOffsetMacros(this, Offsets);
             Config = UwbConfig.Load();
             Apply();
             tracker.TagUpdated += OnTagUpdated;
@@ -137,7 +132,6 @@ namespace UwbPlugin
             targets.Clear();
             HeadStates.Clear();
             HeadOutput.Reset();
-            sendStates.Clear();
             loopCts = new CancellationTokenSource();
             var loopToken = loopCts.Token;
             Task.Run(() => OutputLoop(loopToken), loopToken);
@@ -177,11 +171,12 @@ namespace UwbPlugin
 
         /// <summary>
         /// Runs at a fixed ~40 Hz independent of the measurement rate: eases every tag's output towards its target
-        /// (so it keeps decelerating between two measurements), maps it to Pan/Tilt and sends it to the master.
+        /// (so it keeps decelerating between two measurements), calculates the angles of the heads that follow it.
         /// </summary>
         private void OutputLoop(CancellationToken token)
         {
             var smoothers = new Dictionary<int, TagSmoother>();
+            var offsetSmoothers = new Dictionary<int, TagSmoother>();
             var sw = Stopwatch.StartNew();
             double prev = sw.Elapsed.TotalSeconds;
 
@@ -191,12 +186,15 @@ namespace UwbPlugin
                 double dt = now - prev;
                 prev = now;
                 var cfg = snapshot;
+                OffsetMacros.Update();
 
                 foreach (var kv in targets)
                 {
                     var t = kv.Value;
                     if (!smoothers.TryGetValue(kv.Key, out TagSmoother sm))
                         smoothers[kv.Key] = sm = new TagSmoother();
+                    if (!offsetSmoothers.TryGetValue(kv.Key, out TagSmoother osm))
+                        offsetSmoothers[kv.Key] = osm = new TagSmoother();
 
                     if ((DateTime.UtcNow - t.Timestamp).TotalSeconds > 1.5)
                     {
@@ -204,8 +202,13 @@ namespace UwbPlugin
                         continue;
                     }
 
-                    Point3 p = sm.Step(t.Filtered, dt, cfg.SmoothingTime);
-                    UwbTracker.Map(cfg, p, out double pan, out double tilt);
+                    TagOffset offset = Offsets.Get(kv.Key);
+                    double followTime = offset.FollowTime(cfg.SmoothingTime);
+                    Point3 p = sm.Step(t.Filtered, dt, followTime);
+                    // fader moves arrive in steps: ease the offsets in as well
+                    Point3 shift = osm.Step(new Point3(offset.X, offset.Y, offset.Z), dt, Math.Max(followTime, 0.15));
+                    // outside the room the lights stay at its edge (in hold mode the tracker delivers no outside positions)
+                    var aim = new TagOffset { X = shift.X, Y = shift.Y }.Apply(UwbTracker.ClampToRoom(cfg, p));
                     var output = new TagState
                     {
                         TagId = t.TagId,
@@ -213,13 +216,12 @@ namespace UwbPlugin
                         Filtered = p,
                         RmsError = t.RmsError,
                         AnchorsUsed = t.AnchorsUsed,
-                        Pan = pan,
-                        Tilt = tilt,
-                        Timestamp = t.Timestamp
+                        Timestamp = t.Timestamp,
+                        Aim = aim,
+                        HeightOffset = shift.Z
                     };
                     latest[kv.Key] = output;
                     UpdateHeads(cfg, output);
-                    Publish(output, DateTime.UtcNow);
                 }
 
                 token.WaitHandle.WaitOne(25);
@@ -236,7 +238,7 @@ namespace UwbPlugin
                 if (!h.Enabled || h.TagId != tag.TagId)
                     continue;
 
-                var target = new Point3(tag.Filtered.X, tag.Filtered.Y, cfg.Is3D ? tag.Filtered.Z : cfg.AimHeight);
+                var target = new Point3(tag.Aim.X, tag.Aim.Y, (cfg.Is3D ? tag.Filtered.Z : cfg.AimHeight) + tag.HeightOffset);
                 HeadStates.TryGetValue(h.Name, out HeadState old);
                 var aim = Aiming.Aim(h, target, old != null && old.Aim.Ok ? old.Aim.Pan : (double?)null);
                 HeadStates[h.Name] = new HeadState { Target = target, Aim = aim, Time = DateTime.UtcNow };
@@ -244,80 +246,7 @@ namespace UwbPlugin
                 if (SendToMasters)
                     HeadOutput.Publish(h, aim, DateTime.UtcNow);
                 else
-                    HeadOutput.Status[h.Name] = "Senden an Master ist ausgeschaltet (Tab Einrichtung)";
-            }
-        }
-
-        private void Publish(TagState s, DateTime now)
-        {
-            if (!SendToMasters)
-            {
-                SendInfo[s.TagId] = "Senden ist ausgeschaltet";
-                return;
-            }
-
-            var tag = snapshot.Tags.FirstOrDefault(t => t.TagId == s.TagId);
-            if (tag == null || !tag.Enabled)
-            {
-                SendInfo[s.TagId] = "Tag nicht aktiv";
-                return;
-            }
-            if (string.IsNullOrEmpty(tag.MasterId))
-            {
-                SendInfo[s.TagId] = "Kein Master gewählt";
-                return;
-            }
-
-            var st = sendStates.GetOrAdd(s.TagId, _ => new SendState());
-            if ((now - st.LastSent).TotalSeconds < MIN_SEND_INTERVAL_S)
-                return;
-            if (Math.Abs(s.Pan - st.Pan) < MIN_DELTA && Math.Abs(s.Tilt - st.Tilt) < MIN_DELTA)
-                return; // settled: nothing to send
-            if (System.Threading.Interlocked.CompareExchange(ref st.InFlight, 1, 0) != 0)
-                return; // previous request still running, drop this sample
-
-            st.LastSent = now;
-            st.Pan = s.Pan;
-            st.Tilt = s.Tilt;
-            _ = SendAsync(s.TagId, tag.MasterId, s.Pan, s.Tilt, st);
-        }
-
-        /// <summary>Per tag: what happened on the last attempt to drive the PositionMaster (shown in the UI).</summary>
-        public ConcurrentDictionary<int, string> SendInfo { get; } = new ConcurrentDictionary<int, string>();
-
-        private async Task SendAsync(int tagId, string masterId, double pan, double tilt, SendState st)
-        {
-            try
-            {
-                var client = GrpcManager.getInstance().LookupService<Master_gClient>();
-                if (client == null)
-                {
-                    SendInfo[tagId] = "Fehler: Master-Dienst der GUI nicht verfügbar";
-                    return;
-                }
-
-                bool okPan = await client.SetMasterValueAsync(Fader(masterId, "Pan", pan)).ConfigureAwait(false);
-                bool okTilt = await client.SetMasterValueAsync(Fader(masterId, "Tilt", tilt)).ConfigureAwait(false);
-                if (okPan && okTilt)
-                {
-                    st.OkCount++;
-                    SendInfo[tagId] = string.Format(CultureInfo.CurrentCulture, "OK ({0}x), zuletzt {1:0.00}/{2:0.00}", st.OkCount, pan, tilt);
-                }
-                else
-                {
-                    // allow an immediate retry with the same values
-                    st.Pan = st.Tilt = -1;
-                    SendInfo[tagId] = "Kernel hat den Wert nicht übernommen (Master nicht gefunden oder keine Verbindung zum Kernel)";
-                }
-            }
-            catch (Exception e)
-            {
-                st.Pan = st.Tilt = -1;
-                SendInfo[tagId] = "Fehler: " + e.Message;
-            }
-            finally
-            {
-                st.InFlight = 0;
+                    HeadOutput.Status[h.Name] = "Senden ist ausgeschaltet (Haken \"Winkel an die Lampen-Master senden\")";
             }
         }
 

@@ -52,9 +52,9 @@ namespace UwbPlugin.Core
         public int TagId { get; set; }
         public bool Enabled { get; set; } = true;
 
-        /// <summary>ID of the PositionMaster in DMXControl that receives this tag's position (empty = none).</summary>
-        public string MasterId { get; set; } = string.Empty;
-        public string MasterName { get; set; } = string.Empty;
+        /// <summary>Create a macro for this tag (for executors) and apply its offsets.</summary>
+        public bool OffsetMacroEnabled { get; set; }
+        public string OffsetMacroId { get; set; } = string.Empty;
     }
 
     [XmlRoot("UwbConfig")]
@@ -84,7 +84,7 @@ namespace UwbPlugin.Core
         public double Deadband { get; set; } = 0.04;
         public double MaxSpeed { get; set; } = 8.0;
 
-        /// <summary>Area (meters) that is mapped onto the full PositionMaster range.</summary>
+        /// <summary>Area (meters) in which the performers move: see OutsideHold.</summary>
         public double RoomXMin { get; set; } = 0;
         public double RoomXMax { get; set; } = 10;
         public double RoomYMin { get; set; } = 0;
@@ -93,9 +93,6 @@ namespace UwbPlugin.Core
         /// <summary>false: a position outside the room is clamped to its edge; true: the last position inside is held.</summary>
         public bool OutsideHold { get; set; }
 
-        public bool SwapXY { get; set; }
-        public bool InvertX { get; set; }
-        public bool InvertY { get; set; }
 
         public bool Simulation { get; set; }
         public bool AutoStart { get; set; }
@@ -108,6 +105,11 @@ namespace UwbPlugin.Core
 
         /// <summary>Create one PositionMaster per head automatically and keep its Min/Max in line with the head.</summary>
         public bool AutoCreateHeadMasters { get; set; } = true;
+
+        /// <summary>Largest live offset per tag (plus and minus): floor shift in m, height in m, follow time in s.</summary>
+        public double OffsetRangeFloor { get; set; } = 2.0;
+        public double OffsetRangeHeight { get; set; } = 1.0;
+        public double OffsetRangeSmoothing { get; set; } = 1.0;
         public List<TagConfig> Tags { get; set; } = new List<TagConfig>();
 
         public static string DefaultPath => Path.Combine(

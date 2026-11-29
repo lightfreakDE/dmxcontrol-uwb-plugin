@@ -113,33 +113,23 @@
                         <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"/>
 
                         <DockPanel Grid.Row="2">
-                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource SectionHeader}" Text="2. Tags und Position-Master"/>
-                            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,4,0,0">
+                            <TextBlock DockPanel.Dock="Top" Style="{StaticResource SectionHeader}" Text="2. Tags"/>
+                            <WrapPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
                                 <Button Content="Tag hinzufügen" Click="AddTag_Click"/>
                                 <Button Content="Entfernen" Click="RemoveTag_Click"/>
-                                <Button Content="Master-Liste neu laden" Click="ReloadMasters_Click"/>
-                                <CheckBox Content="Werte an Master senden" IsChecked="{Binding SendToMasters, Mode=TwoWay}" x:Name="SendCheck" Margin="6,0,0,0"/>
-                            </StackPanel>
+                                <Button Content="Offsets zurücksetzen" Click="ResetOffsets_Click"
+                                        ToolTip="Setzt die Offsets des markierten Tags zurück, ohne Markierung die aller Tags"/>
+                            </WrapPanel>
                             <DataGrid x:Name="TagGrid" AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Single">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Tag" Binding="{Binding TagId}" Width="40"/>
                                     <DataGridCheckBoxColumn Header="Aktiv" Binding="{Binding Enabled}" Width="45"/>
-                                    <DataGridTemplateColumn Header="Position-Master" Width="190">
-                                        <DataGridTemplateColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <ComboBox ItemsSource="{Binding DataContext.MasterList, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                          SelectedValuePath="Id" DisplayMemberPath="Name"
-                                                          SelectedValue="{Binding MasterId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                                            </DataTemplate>
-                                        </DataGridTemplateColumn.CellTemplate>
-                                    </DataGridTemplateColumn>
+                                    <DataGridCheckBoxColumn Header="Offset-Makro" Binding="{Binding OffsetMacroEnabled, UpdateSourceTrigger=PropertyChanged}" Width="90"/>
+                                    <DataGridTextColumn Header="Offset X / Y / Höhe / Nachlauf" Binding="{Binding LiveOffset}" IsReadOnly="True" Width="190"/>
                                     <DataGridTextColumn Header="X [m]" Binding="{Binding LiveX}" IsReadOnly="True" Width="55"/>
                                     <DataGridTextColumn Header="Y [m]" Binding="{Binding LiveY}" IsReadOnly="True" Width="55"/>
-                                    <DataGridTextColumn Header="Pan" Binding="{Binding LivePan}" IsReadOnly="True" Width="45"/>
-                                    <DataGridTextColumn Header="Tilt" Binding="{Binding LiveTilt}" IsReadOnly="True" Width="45"/>
                                     <DataGridTextColumn Header="Hz" Binding="{Binding LiveRate}" IsReadOnly="True" Width="40" />
                                     <DataGridTextColumn Header="Fehler [cm]" Binding="{Binding LiveError}" IsReadOnly="True" Width="70"/>
-                                    <DataGridTextColumn Header="Master-Ausgabe" Binding="{Binding LiveSend}" IsReadOnly="True" Width="190"/>
                                     <DataGridTextColumn Header="Hinweis" Binding="{Binding LiveWarning}" IsReadOnly="True" Width="300"/>
                                 </DataGrid.Columns>
                             </DataGrid>
@@ -157,7 +147,7 @@
                         </DockPanel>
                         <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
                             <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4"
-                                       Text="Raumbereich (m), der dem vollen Pan/Tilt-Bereich des Position-Masters entspricht:"/>
+                                       Text="Raumbereich (m), in dem sich die Darsteller bewegen:"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                 <TextBlock Style="{StaticResource Label}" Text="X"/>
                                 <TextBox Text="{Binding RoomXMin, StringFormat=0.##}" Width="50" MinWidth="50" Margin="0,0,4,0"/>
@@ -170,11 +160,6 @@
                                 <TextBlock Style="{StaticResource Label}" Text="Tag-Höhe"/>
                                 <TextBox Text="{Binding TagHeight, StringFormat=0.##}" Width="50" MinWidth="50" ToolTip="Höhe des Tags über dem Boden in Metern (2D-Berechnung)"/>
                             </StackPanel>
-                            <WrapPanel>
-                                <CheckBox Content="X invertieren" IsChecked="{Binding InvertX}" Margin="0,0,14,0"/>
-                                <CheckBox Content="Y invertieren" IsChecked="{Binding InvertY}" Margin="0,0,14,0"/>
-                                <CheckBox Content="X/Y vertauschen (Pan = Y, Tilt = X)" IsChecked="{Binding SwapXY}"/>
-                            </WrapPanel>
                         </StackPanel>
                         <local:UwbLiveControl x:Name="LiveView"/>
                     </DockPanel>
@@ -215,6 +200,7 @@
                                 <TextBox Text="{Binding AimHeight, StringFormat=0.##}" Width="50" MinWidth="50"/>
                             </StackPanel>
 
+                            <CheckBox Content="Berechnete Winkel an die Lampen-Master senden" IsChecked="{Binding SendToMasters, Mode=TwoWay}" Margin="0,0,0,4"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                 <CheckBox Content="Position-Master pro Lampe automatisch anlegen" IsChecked="{Binding AutoCreateHeadMasters}" Margin="0,0,12,0"/>
                                 <Button Content="Master anlegen / abgleichen" Click="EnsureHeadMasters_Click" Margin="0"
@@ -339,7 +325,22 @@
                             <StackPanel>
                                 <CheckBox Content="Letzte Position halten, solange der Tag ausserhalb liegt" IsChecked="{Binding OutsideHold}"/>
                                 <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
-                                           Text="Aus (Standard): Der Master fährt an den Rand des Raumbereichs, solange der Tag ausserhalb ist. An: Der Master bleibt an der letzten Position innerhalb stehen. Ausserhalb der Anker wird die Messung ungenauer, siehe Spalte Fehler."/>
+                                           Text="Aus (Standard): Die Lampen zielen auf den Rand des Raumbereichs, solange der Tag ausserhalb ist. An: Die Lampen bleiben auf der letzten Position innerhalb stehen. Ausserhalb der Anker wird die Messung ungenauer, siehe Spalte Fehler."/>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox Header="Offsets über Executoren" Margin="0,0,0,10" Padding="8">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,6"
+                                           Text="Setze bei einem Tag den Haken bei Offset-Makro. Das Plugin legt dann das Makro UWB T0 Offset an (Nummer = Tag): Fader 1 bis 4 = Offset X, Offset Y, Höhe, Nachlaufzeit, Taste 1 = alle zurücksetzen. Lege das Makro auf einen Executor. Die Mitte eines Faders entspricht 0, die Enden den Werten unten."/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Label}" Text="X/Y ± [m]"/>
+                                    <TextBox Text="{Binding OffsetRangeFloor, StringFormat=0.##}" Width="50" MinWidth="50"/>
+                                    <TextBlock Style="{StaticResource Label}" Text="Höhe ± [m]"/>
+                                    <TextBox Text="{Binding OffsetRangeHeight, StringFormat=0.##}" Width="50" MinWidth="50"/>
+                                    <TextBlock Style="{StaticResource Label}" Text="Nachlauf ± [s]"/>
+                                    <TextBox Text="{Binding OffsetRangeSmoothing, StringFormat=0.##}" Width="50" MinWidth="50"/>
+                                </StackPanel>
                             </StackPanel>
                         </GroupBox>
 

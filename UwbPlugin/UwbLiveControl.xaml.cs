@@ -92,6 +92,15 @@ namespace UwbPlugin
                 c.Children.Add(dot);
                 AddLabel(c, string.Format(CultureInfo.CurrentCulture, "T{0}  {1:0.00} / {2:0.00} m", kv.Key, s.Filtered.X, s.Filtered.Y),
                     sx(s.Filtered.X) + 10, sy(s.Filtered.Y) - 8, brush);
+
+                if (Math.Abs(s.Aim.X - s.Filtered.X) > 0.01 || Math.Abs(s.Aim.Y - s.Filtered.Y) > 0.01)
+                {
+                    // aim point shifted by the offset: dashed line from the tag to a cross
+                    double ax = sx(s.Aim.X), ay = sy(s.Aim.Y);
+                    c.Children.Add(new Line { X1 = sx(s.Filtered.X), Y1 = sy(s.Filtered.Y), X2 = ax, Y2 = ay, Stroke = brush, StrokeDashArray = new DoubleCollection { 2, 2 } });
+                    c.Children.Add(new Line { X1 = ax - 6, Y1 = ay, X2 = ax + 6, Y2 = ay, Stroke = brush, StrokeThickness = 2 });
+                    c.Children.Add(new Line { X1 = ax, Y1 = ay - 6, X2 = ax, Y2 = ay + 6, Stroke = brush, StrokeThickness = 2 });
+                }
             }
 
             if (!svc.Running)

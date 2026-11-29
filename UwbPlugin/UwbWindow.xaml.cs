@@ -25,57 +25,45 @@ namespace UwbPlugin
 
         public int TagId { get => Config.TagId; set => Config.TagId = value; }
         public bool Enabled { get => Config.Enabled; set => Config.Enabled = value; }
-        public string MasterId
-        {
-            get => Config.MasterId;
-            set
-            {
-                if (value == null)
-                    return; // the ComboBox writes null while its item list is being replaced: never wipe the saved master
-                Config.MasterId = value;
-                OnChanged(nameof(MasterId));
-            }
-        }
-
-        public void NotifyMasterChanged() => OnChanged(nameof(MasterId));
-
         public string LiveX { get; private set; } = "-";
         public string LiveY { get; private set; } = "-";
-        public string LivePan { get; private set; } = "-";
-        public string LiveTilt { get; private set; } = "-";
         public string LiveError { get; private set; } = "-";
         public string LiveAnchors { get; private set; } = "-";
         public string LiveRanges { get; private set; } = "-";
         public string LiveWarning { get; private set; } = string.Empty;
-        public string LiveSend { get; private set; } = "-";
         public string LiveRate { get; private set; } = "-";
+        public string LiveOffset { get; private set; } = string.Empty;
+        public bool OffsetMacroEnabled { get => Config.OffsetMacroEnabled; set => Config.OffsetMacroEnabled = value; }
 
-        public void Update(TagState s, TagDiag diag, string sendInfo)
+        public void UpdateOffset(TagOffset o, string problem)
+        {
+            LiveOffset = problem ?? string.Format(CultureInfo.CurrentCulture, "{0:0.00} / {1:0.00} / {2:0.00} m / {3:0.00} s", o.X, o.Y, o.Z, o.Smoothing);
+            OnChanged(nameof(LiveOffset));
+        }
+
+        public void Update(TagState s, TagDiag diag)
         {
             bool diagFresh = diag != null && (DateTime.UtcNow - diag.Time).TotalSeconds < 2;
             LiveRanges = diagFresh ? diag.Ranges : "-";
             LiveRate = diagFresh && diag.RateHz > 0 ? diag.RateHz.ToString("0.0", CultureInfo.CurrentCulture) : "-";
             OnChanged(nameof(LiveRate));
             LiveWarning = diagFresh ? (diag.Warning ?? string.Empty) : string.Empty;
-            LiveSend = string.IsNullOrEmpty(Config.MasterId) ? "Kein Master gewählt" : (sendInfo ?? "noch nichts gesendet");
-            OnChanged(nameof(LiveRanges)); OnChanged(nameof(LiveWarning)); OnChanged(nameof(LiveSend));
+            OnChanged(nameof(LiveRanges)); OnChanged(nameof(LiveWarning));
 
             var ci = CultureInfo.CurrentCulture;
             if (s == null || (DateTime.UtcNow - s.Timestamp).TotalSeconds > 2)
             {
-                LiveX = LiveY = LivePan = LiveTilt = LiveError = LiveAnchors = "-";
+                LiveX = LiveY = LiveError = LiveAnchors = "-";
             }
             else
             {
                 LiveX = s.Filtered.X.ToString("0.00", ci);
                 LiveY = s.Filtered.Y.ToString("0.00", ci);
-                LivePan = s.Pan.ToString("0.00", ci);
-                LiveTilt = s.Tilt.ToString("0.00", ci);
                 LiveError = (s.RmsError * 100).ToString("0.0", ci);
                 LiveAnchors = s.AnchorsUsed.ToString(ci);
             }
-            OnChanged(nameof(LiveX)); OnChanged(nameof(LiveY)); OnChanged(nameof(LivePan));
-            OnChanged(nameof(LiveTilt)); OnChanged(nameof(LiveError)); OnChanged(nameof(LiveAnchors));
+            OnChanged(nameof(LiveX)); OnChanged(nameof(LiveY));
+            OnChanged(nameof(LiveError)); OnChanged(nameof(LiveAnchors));
         }
 
         public event PropertyChangedEventHandler PropertyChanged;
@@ -116,9 +104,9 @@ namespace UwbPlugin
         public bool OutsideHold { get => Config.OutsideHold; set => Config.OutsideHold = value; }
         public double AimHeight { get => Config.AimHeight; set => Config.AimHeight = value; }
         public bool AutoCreateHeadMasters { get => Config.AutoCreateHeadMasters; set => Config.AutoCreateHeadMasters = value; }
-        public bool InvertX { get => Config.InvertX; set => Config.InvertX = value; }
-        public bool InvertY { get => Config.InvertY; set => Config.InvertY = value; }
-        public bool SwapXY { get => Config.SwapXY; set => Config.SwapXY = value; }
+        public double OffsetRangeFloor { get => Config.OffsetRangeFloor; set => Config.OffsetRangeFloor = value; }
+        public double OffsetRangeHeight { get => Config.OffsetRangeHeight; set => Config.OffsetRangeHeight = value; }
+        public double OffsetRangeSmoothing { get => Config.OffsetRangeSmoothing; set => Config.OffsetRangeSmoothing = value; }
         public double SmoothingTime { get => Config.SmoothingTime; set => Config.SmoothingTime = value; }
         public double Deadband { get => Config.Deadband; set => Config.Deadband = value; }
         public double MaxSpeed { get => Config.MaxSpeed; set => Config.MaxSpeed = value; }
@@ -273,6 +261,7 @@ namespace UwbPlugin
             {
                 vm.Commit();
                 svc.Apply();
+                svc.OffsetMacros.Update(); // also while tracking is stopped
             }
 
             // log
@@ -302,8 +291,9 @@ namespace UwbPlugin
             {
                 latest.TryGetValue(row.TagId, out TagState st);
                 diags.TryGetValue(row.TagId, out TagDiag dg);
-                svc.SendInfo.TryGetValue(row.TagId, out string si);
-                row.Update(st, dg, si);
+                row.Update(st, dg);
+                svc.OffsetMacros.Status.TryGetValue(row.TagId, out string offsetProblem);
+                row.UpdateOffset(svc.Offsets.Get(row.TagId), offsetProblem);
             }
             // measured distances per anchor: for the selected tag, otherwise the most recently updated one
             TagDiag shown = null;
@@ -345,6 +335,13 @@ namespace UwbPlugin
         }
 
         private void HeadOutput_MastersChanged() => Dispatcher.BeginInvoke(new Action(async () => await ReloadMastersAsync()));
+
+        private async void ResetOffsets_Click(object sender, RoutedEventArgs e)
+        {
+            var rows = TagGrid.SelectedItem is TagRow selected ? new[] { selected } : vm.Tags.ToArray();
+            foreach (var row in rows)
+                await svc.OffsetMacros.ResetAsync(row.TagId);
+        }
 
         private async void EnsureHeadMasters_Click(object sender, RoutedEventArgs e)
         {
@@ -416,8 +413,6 @@ namespace UwbPlugin
             if (TagGrid.SelectedItem is TagRow t) vm.Tags.Remove(t);
         }
 
-        private async void ReloadMasters_Click(object sender, RoutedEventArgs e) => await ReloadMastersAsync();
-
         private bool closed;
 
         private async System.Threading.Tasks.Task ReloadMastersAsync()
@@ -437,7 +432,7 @@ namespace UwbPlugin
                 return;
             FillMasterList(list ?? new List<MasterInfo>());
             StatusText.Text = (list == null || list.Count == 0)
-                ? "Keine Position-Master gefunden (nicht mit dem Kernel verbunden oder keine angelegt). Über 'Master-Liste neu laden' erneut versuchen."
+                ? "Keine Position-Master gefunden (nicht mit dem Kernel verbunden oder keine angelegt). Über 'Master anlegen / abgleichen' im Tab Lampen erneut versuchen."
                 : string.Empty;
         }
 
@@ -448,13 +443,6 @@ namespace UwbPlugin
             items.AddRange(masters);
 
             // keep stored selections visible even if the kernel does not (yet) report that master
-            foreach (var row in vm.Tags)
-            {
-                string id = row.MasterId;
-                if (!string.IsNullOrEmpty(id) && items.All(m => m.Id != id))
-                    items.Add(new MasterInfo { Id = id, Name = "(nicht gefunden) " + id });
-            }
-
             foreach (var h in vm.Heads)
                 if (!string.IsNullOrEmpty(h.MasterId) && items.All(m => m.Id != h.MasterId))
                     items.Add(new MasterInfo { Id = h.MasterId, Name = "(nicht gefunden) " + h.MasterId });
@@ -462,8 +450,7 @@ namespace UwbPlugin
             vm.MasterList.Clear();
             foreach (var m in items) vm.MasterList.Add(m);
 
-            // the ComboBoxes were reset by Clear(); push the stored values into them again
-            foreach (var row in vm.Tags) row.NotifyMasterChanged();
+            // the ComboBox was reset by Clear(): push the stored value into it again
             if (HeadGrid.SelectedItem is HeadConfig selectedHead) RefreshHeadDetails(selectedHead);
         }
 
