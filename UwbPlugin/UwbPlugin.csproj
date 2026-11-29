@@ -34,8 +34,8 @@
     <Reference Include="WindowsFormsIntegration" />
   </ItemGroup>
 
-  <!-- Copy into DMXControl's Plugins folder (Debug build of the GUI) -->
-  <Target Name="CopyToDmxc" AfterTargets="Build" Condition="Exists('$(DmxcBin)')">
+  <!-- Copy into DMXControl's Plugins folder (Debug build of the GUI); switched off by deploy.ps1 with /p:DmxcCopy=false -->
+  <Target Name="CopyToDmxc" AfterTargets="Build" Condition="'$(DmxcCopy)' != 'false' And Exists('$(DmxcBin)')">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DmxcBin)Plugins\" Retries="0" ContinueOnError="WarnAndContinue" />
     <Copy SourceFiles="$(TargetDir)$(TargetName).pdb" DestinationFolder="$(DmxcBin)Plugins\" Retries="0" ContinueOnError="WarnAndContinue" Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
   </Target>

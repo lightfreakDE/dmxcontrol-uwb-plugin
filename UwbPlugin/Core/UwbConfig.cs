@@ -105,6 +105,9 @@ namespace UwbPlugin.Core
 
         public List<AnchorConfig> Anchors { get; set; } = new List<AnchorConfig>();
         public List<HeadConfig> Heads { get; set; } = new List<HeadConfig>();
+
+        /// <summary>Create one PositionMaster per head automatically and keep its Min/Max in line with the head.</summary>
+        public bool AutoCreateHeadMasters { get; set; } = true;
         public List<TagConfig> Tags { get; set; } = new List<TagConfig>();
 
         public static string DefaultPath => Path.Combine(

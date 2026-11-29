@@ -31,6 +31,24 @@ namespace UwbPlugin.Core
 
         public bool Enabled { get; set; } = true;
 
+        private string masterId = string.Empty;
+
+        /// <summary>PositionMaster that receives this head's calculated pan/tilt (created automatically if empty).</summary>
+        public string MasterId
+        {
+            get => masterId;
+            set
+            {
+                if (value != null) masterId = value; // a ComboBox writes null while its list is replaced
+            }
+        }
+
+        /// <summary>ID of the master the plugin created (or took over) for this head: only such a master is configured by the plugin.</summary>
+        public string OwnedMasterId { get; set; } = string.Empty;
+
+        /// <summary>Write the calculated angles into the head's PositionMaster.</summary>
+        public bool DriveMaster { get; set; } = true;
+
         /// <summary>Tag this head follows (-1 = none).</summary>
         public int TagId { get; set; }
 

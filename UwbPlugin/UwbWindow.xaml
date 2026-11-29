@@ -205,6 +205,7 @@
                                     <DataGridTextColumn Header="Y [m]" Binding="{Binding Y, StringFormat=0.##}" Width="55"/>
                                     <DataGridTextColumn Header="Z [m]" Binding="{Binding Z, StringFormat=0.##}" Width="55"/>
                                     <DataGridCheckBoxColumn Header="Stehend" Binding="{Binding Standing}" Width="60"/>
+                                    <DataGridCheckBoxColumn Header="Ausgabe" Binding="{Binding DriveMaster, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
@@ -214,7 +215,15 @@
                                 <TextBox Text="{Binding AimHeight, StringFormat=0.##}" Width="50" MinWidth="50"/>
                             </StackPanel>
 
-                            <GroupBox x:Name="HeadDetails" Header="Gewählte Lampe: Ausrichtung einlernen" Padding="6" DataContext="{Binding SelectedItem, ElementName=HeadGrid}">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <CheckBox Content="Position-Master pro Lampe automatisch anlegen" IsChecked="{Binding AutoCreateHeadMasters}" Margin="0,0,12,0"/>
+                                <Button Content="Master anlegen / abgleichen" Click="EnsureHeadMasters_Click" Margin="0"
+                                        ToolTip="Legt für jede Lampe mit Ausgabe den Master an (falls er fehlt) und stellt Min/Max auf den Pan/Tilt-Bereich der Lampe"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
+                                       Text="Das Plugin schreibt die berechneten Winkel in den Master der Lampe (Anzeigename: UWB und Lampenname). Wende diesen Master in DMXControl auf die Lampe an; darüber aktivierst und deaktivierst du das Tracking."/>
+
+                            <GroupBox x:Name="HeadDetails" Header="Gewählte Lampe: Gerät, Master und Ausrichtung" Padding="6" DataContext="{Binding SelectedItem, ElementName=HeadGrid}">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                         <TextBlock Style="{StaticResource Label}" Text="Gerät in DMXControl:"/>
@@ -224,6 +233,14 @@
                                                   ToolTip="Das Gerät, dessen aktuelle Pan/Tilt-Stellung ausgelesen und in der 3D-Ansicht als Ist-Strahl gezeigt wird"/>
                                         <Button Content="Geräte laden" Click="ReloadDevices_Click" Margin="0"/>
                                     </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                        <TextBlock Style="{StaticResource Label}" Text="Position-Master:"/>
+                                        <ComboBox Width="230" SelectedValuePath="Id" DisplayMemberPath="Name"
+                                                  ItemsSource="{Binding DataContext.MasterList, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  SelectedValue="{Binding MasterId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  ToolTip="Normalerweise automatisch angelegt. Min/Max eigener Master (Anzeigename beginnt mit UWB) stellt das Plugin ein, fremde Master werden nur gelesen."/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="HeadOutputStatus" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
                                     <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4"
                                                Text="Bereiche der Lampe in Grad (wie im Gerät):"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">

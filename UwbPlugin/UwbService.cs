@@ -107,8 +107,12 @@ namespace UwbPlugin
 
         public event Action<string> StatusChanged;
 
+        /// <summary>Drives the PositionMaster of every head with the calculated angles.</summary>
+        public HeadMasterOutput HeadOutput { get; }
+
         private UwbService()
         {
+            HeadOutput = new HeadMasterOutput(this);
             Config = UwbConfig.Load();
             Apply();
             tracker.TagUpdated += OnTagUpdated;
@@ -132,6 +136,7 @@ namespace UwbPlugin
             latest.Clear();
             targets.Clear();
             HeadStates.Clear();
+            HeadOutput.Reset();
             sendStates.Clear();
             loopCts = new CancellationTokenSource();
             var loopToken = loopCts.Token;
@@ -235,6 +240,11 @@ namespace UwbPlugin
                 HeadStates.TryGetValue(h.Name, out HeadState old);
                 var aim = Aiming.Aim(h, target, old != null && old.Aim.Ok ? old.Aim.Pan : (double?)null);
                 HeadStates[h.Name] = new HeadState { Target = target, Aim = aim, Time = DateTime.UtcNow };
+
+                if (SendToMasters)
+                    HeadOutput.Publish(h, aim, DateTime.UtcNow);
+                else
+                    HeadOutput.Status[h.Name] = "Senden an Master ist ausgeschaltet (Tab Einrichtung)";
             }
         }
 
@@ -311,7 +321,7 @@ namespace UwbPlugin
             }
         }
 
-        private static SetMasterValueRequest Fader(string masterId, string name, double value01) =>
+        internal static SetMasterValueRequest Fader(string masterId, string name, double value01) =>
             new SetMasterValueRequest
             {
                 MasterId = masterId,
@@ -416,7 +426,7 @@ namespace UwbPlugin
                 var all = (await client.GetMastersAsync().ConfigureAwait(false)).ToList();
                 var result = all.Where(m => m.Type == EMasterType.Position)
                                 .OrderBy(m => m.Number)
-                                .Select(m => new MasterInfo { Id = m.MasterId, Name = m.Number + " - " + m.Name })
+                                .Select(m => new MasterInfo { Id = m.MasterId, Name = m.Number + " - " + (string.IsNullOrEmpty(m.DisplayName) ? m.Name : m.DisplayName) })
                                 .ToList();
                 log.Info("UWB: kernel reported {0} masters, {1} of them position masters", all.Count, result.Count);
                 return result;

@@ -28,6 +28,7 @@ namespace UwbPlugin.Tests
             Limits(check);
             ConfigRoundTrip(check);
             AnchorSeen(check);
+            MasterFader(check);
         }
 
         private static void RoundTrip(Action<bool, string> check)
@@ -104,6 +105,16 @@ namespace UwbPlugin.Tests
             check(h != null && h.Name == "Kopf A" && h.DeviceId == "dev-1" && h.Standing && h.PanSign == -1 && h.TiltSign == -1
                   && h.PanZero == 33.5 && h.TiltOffset == 90 && h.TagId == 2 && h.Ref2Pan == 12.5 && copy.AimHeight == 1.7,
                   "config: moving heads survive save/load (xml round trip)");
+        }
+
+        private static void MasterFader(Action<bool, string> check)
+        {
+            bool a = MasterRange.ToFader(0, -270, 270, out double mid) && Math.Abs(mid - 0.5) < 1e-9;
+            bool b = MasterRange.ToFader(-270, -270, 270, out double lo) && lo == 0 && MasterRange.ToFader(135, -135, 135, out double hi) && hi == 1;
+            bool c = MasterRange.ToFader(99.67, 0, 540, out double f) && Math.Abs(f * 540 - 99.67) < 1e-9;
+            check(a && b && c, "master range: degrees map linearly onto the fader of a master with matching Min/Max");
+            bool outside = !MasterRange.ToFader(200, -90, 90, out double clipped) && clipped == 1 && !MasterRange.ToFader(1, 5, 5, out _);
+            check(outside, "master range: angles outside Min/Max are reported and limited");
         }
 
         private static void AnchorSeen(Action<bool, string> check)

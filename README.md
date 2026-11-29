@@ -11,13 +11,15 @@ Ob ein Gerät Anker oder Tag ist, wird weiterhin mit der Software von Makerfab f
 - Anker-Positionen und Tags im Plugin einstellen; Anker ohne Daten werden rot markiert.
 - Jeder Tag steuert einen **Position-Master** (Pan/Tilt), Raumbereich auf den vollen Pan/Tilt-Bereich abgebildet. Die Köpfe folgen über das normale Positionsmapping.
 - Verhalten außerhalb des Raumbereichs wählbar (am Rand begrenzen oder letzte Position halten).
-- **Lampen (3D):** X/Y/Z der Movingheads eintragen, Ausrichtung per zwei Referenzpunkten einlernen, Zielwinkel pro Lampe berechnen.
+- **Lampen (3D):** X/Y/Z der Movingheads eintragen, Ausrichtung per zwei Referenzpunkten einlernen, Zielwinkel pro Lampe berechnen und in den automatisch angelegten Position-Master der Lampe schreiben.
 - 2D- und 3D-Live-Ansicht, beide auch als andockbares DMXControl-Fenster. Die 3D-Ansicht zeigt zusätzlich die echte Pan/Tilt-Stellung eines Geräts und optional die unkalibrierte Darstellung nach Gradzahl.
 - Simulationsmodus ohne Hardware.
 
 ## Stand
 
-Die Zielwinkel der Lampen werden berechnet und angezeigt, aber **noch nicht an die Lampen oder das Positionsmapping gesendet**. Das automatische Kalibrieren des Positionsmappings ist als nächster Schritt geplant. Lampen-Einlernen, Auslesen der Geräte-Stellung und die 3D-Ansicht sind bisher nur mit simulierten Daten geprüft, nicht an echten Geräten.
+Die berechneten Winkel jeder Lampe werden in einen eigenen **Position-Master** geschrieben (Anzeigename `UWB <Lampenname>`; der interne Name "PositionMaster n" wird von DMXControl vergeben). Das Plugin legt ihn automatisch an und stellt Min/Max auf den Pan/Tilt-Bereich der Lampe. Den Master wendet man in DMXControl auf die Lampe an; Positionsmapping ist dafür nicht nötig.
+
+Anlegen der Master, Setzen des Wertebereichs, Lampen-Einlernen und das Auslesen der Geräte-Stellung sind bisher **nicht an einem laufenden DMXControl mit echten Geräten geprüft**.
 
 ## Voraussetzungen
 
@@ -33,12 +35,22 @@ dotnet build UwbPlugin/UwbPlugin.csproj -c Debug
 
 Der Build kopiert `UwbPlugin.dll` in den Ordner `Plugins` des DMXControl-Debug-Builds. DMXControl darf dabei nicht laufen, sonst ist die DLL gesperrt (es gibt dann nur eine Warnung). Danach DMXControl starten und das Plugin **"UWB Tracking (MaUWB)"** im Plugin-Manager aktivieren. Es erscheint das Menü **"UWB Tracking"**.
 
+### In ein installiertes DMXControl
+
+Das Skript `deploy.ps1` baut das Plugin gegen die installierte Version und kopiert es nach `<DMXControl>\GUI\Plugins\uwbplugin`. Die DMXControl-GUI muss beendet sein. Für das Kopieren fragt Windows nach Administratorrechten.
+
+```
+powershell -ExecutionPolicy Bypass -File .\deploy.ps1
+```
+
+Optionen: `-InstallDir` (falls DMXControl nicht gefunden wird), `-PluginDir` (anderer Zielordner), `-Configuration` (Standard `Release`).
+
 ## Benutzung
 
 1. Fenster über das Menü öffnen, COM-Port wählen, Start drücken. Ohne Hardware: "Simulation" einschalten.
 2. Tab **Einrichtung**: Anker (Position in Metern, Z = Montagehöhe), Tags mit Position-Master, Raumbereich und Tag-Höhe einstellen.
 3. Tab **Einstellungen**: Einheit der Geräte (Standard cm), 2D/3D, Glättung, Verhalten außerhalb des Raums.
-4. Tab **Lampen (3D)**: Lampen anlegen, Gerät zuordnen, Ausrichtung einlernen.
+4. Tab **Lampen (3D)**: Lampen anlegen, Gerät zuordnen, Ausrichtung einlernen, "Master anlegen / abgleichen" drücken und den Master `UWB <Lampenname>` in DMXControl auf die Lampe anwenden.
 
 Die Konfiguration liegt unter `%AppData%\DMXControl-UWB\uwb-config.xml`.
 

@@ -115,6 +115,7 @@ namespace UwbPlugin
         public double RoomYMax { get => Config.RoomYMax; set => Config.RoomYMax = value; }
         public bool OutsideHold { get => Config.OutsideHold; set => Config.OutsideHold = value; }
         public double AimHeight { get => Config.AimHeight; set => Config.AimHeight = value; }
+        public bool AutoCreateHeadMasters { get => Config.AutoCreateHeadMasters; set => Config.AutoCreateHeadMasters = value; }
         public bool InvertX { get => Config.InvertX; set => Config.InvertX = value; }
         public bool InvertY { get => Config.InvertY; set => Config.InvertY = value; }
         public bool SwapXY { get => Config.SwapXY; set => Config.SwapXY = value; }
@@ -153,6 +154,7 @@ namespace UwbPlugin
 
             svc.Tracker.LineReceived += Tracker_LineReceived;
             svc.StatusChanged += Svc_StatusChanged;
+            svc.HeadOutput.MastersChanged += HeadOutput_MastersChanged;
             StatusText.Text = string.Empty;
             UpdateConnection();
 
@@ -170,6 +172,7 @@ namespace UwbPlugin
             timer.Stop();
             svc.Tracker.LineReceived -= Tracker_LineReceived;
             svc.StatusChanged -= Svc_StatusChanged;
+            svc.HeadOutput.MastersChanged -= HeadOutput_MastersChanged;
             vm.Commit();
             svc.Apply();
             svc.Save();
@@ -334,6 +337,22 @@ namespace UwbPlugin
             string statusLine = anchorWarning ?? (firstWarning != null ? "Hinweis: " + firstWarning : string.Empty);
             if (svc.Running) StatusText.Text = statusLine;
 
+            var head = HeadGrid.SelectedItem as HeadConfig;
+            string headStatus = string.Empty;
+            if (head != null)
+                svc.HeadOutput.Status.TryGetValue(head.Name, out headStatus);
+            HeadOutputStatus.Text = headStatus ?? string.Empty;
+        }
+
+        private void HeadOutput_MastersChanged() => Dispatcher.BeginInvoke(new Action(async () => await ReloadMastersAsync()));
+
+        private async void EnsureHeadMasters_Click(object sender, RoutedEventArgs e)
+        {
+            vm.Commit();
+            svc.Apply();
+            StatusText.Text = "Position-Master werden angelegt und abgeglichen ...";
+            await svc.HeadOutput.EnsureAllAsync();
+            await ReloadMastersAsync();
         }
 
         #region Buttons
@@ -436,11 +455,16 @@ namespace UwbPlugin
                     items.Add(new MasterInfo { Id = id, Name = "(nicht gefunden) " + id });
             }
 
+            foreach (var h in vm.Heads)
+                if (!string.IsNullOrEmpty(h.MasterId) && items.All(m => m.Id != h.MasterId))
+                    items.Add(new MasterInfo { Id = h.MasterId, Name = "(nicht gefunden) " + h.MasterId });
+
             vm.MasterList.Clear();
             foreach (var m in items) vm.MasterList.Add(m);
 
             // the ComboBoxes were reset by Clear(); push the stored values into them again
             foreach (var row in vm.Tags) row.NotifyMasterChanged();
+            if (HeadGrid.SelectedItem is HeadConfig selectedHead) RefreshHeadDetails(selectedHead);
         }
 
         private void DockLive_Click(object sender, RoutedEventArgs e)
