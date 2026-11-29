@@ -72,7 +72,11 @@ Optionen: `-InstallDir` (falls DMXControl nicht gefunden wird), `-PluginDir` (an
 
 Der Workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) führt bei jedem Push auf `main`, bei Pull Requests und auf Knopfdruck die Tests aus und baut das Plugin. Dafür lädt er die [Plugin-Bibliotheken von DMXControl](https://www.dmxcontrol.de/files/DMXControl_3/plugin-lib/dmxc-plugin-lib-3.3.0.zip) herunter (Version in `DMXC_LIB_VERSION`). Das Ergebnis (`UwbPlugin.dll`) liegt beim Lauf unter **Actions** als Artefakt zum Herunterladen.
 
-Das Artefakt ist gegen die Bibliotheken von DMXControl **3.3.0** gebaut, braucht zum Laufen aber **mindestens 3.3.2** (erst ab dieser Version liefert DMXControl `CommunityToolkit.Mvvm` mit). Es ist in DMXControl nicht erprobt. Passend zur eigenen Version baut `deploy.ps1`.
+**Der automatische Build prüft, ob das Plugin sich bauen lässt. Zum Benutzen `deploy.ps1` verwenden**, das passend zur eigenen Version baut. Das Artefakt ist gegen die Bibliotheken von DMXControl 3.3.0 gebaut (neuere sind nicht veröffentlicht):
+
+- Zum Laufen braucht es mindestens 3.3.2, weil DMXControl erst ab dieser Version `CommunityToolkit.Mvvm` mitliefert.
+- Es verweist auf `Google.Protobuf` 3.28, DMXControl 3.3.4 enthält 3.35. In einer solchen Version werden die Offset-Makros damit voraussichtlich nicht funktionieren.
+- Es ist in DMXControl nicht erprobt.
 
 ### Aktivieren
 
