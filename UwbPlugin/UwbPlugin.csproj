@@ -27,13 +27,27 @@
     <Reference Include="LumosToolsLIB"><HintPath>$(DmxcBin)LumosToolsLIB.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="LumosControls"><HintPath>$(DmxcBin)LumosControls.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="LumosControlsWPF"><HintPath>$(DmxcBin)LumosControlsWPF.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="CommunityToolkit.Mvvm"><HintPath>$(DmxcBin)CommunityToolkit.Mvvm.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Google.Protobuf"><HintPath>$(DmxcBin)Google.Protobuf.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Grpc.Core.Api"><HintPath>$(DmxcBin)Grpc.Core.Api.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Grpc.Core"><HintPath>$(DmxcBin)Grpc.Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="WeifenLuo.WinFormsUI.Docking"><HintPath>$(DmxcBin)WeifenLuo.WinFormsUI.Docking.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="WindowsFormsIntegration" />
+  </ItemGroup>
+
+  <!--
+    CommunityToolkit.Mvvm is part of DMXControl since 3.3.2 and the plugin uses the copy of DMXControl. The plugin
+    libraries published for 3.3.0 (automatic build) lack it: then the package is used for compiling only.
+  -->
+  <ItemGroup Condition="Exists('$(DmxcBin)CommunityToolkit.Mvvm.dll')">
+    <Reference Include="CommunityToolkit.Mvvm"><HintPath>$(DmxcBin)CommunityToolkit.Mvvm.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <!-- The package brings its own helper assemblies in versions that differ from DMXControl's; they are not shipped -->
+  <PropertyGroup Condition="!Exists('$(DmxcBin)CommunityToolkit.Mvvm.dll')">
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+  <ItemGroup Condition="!Exists('$(DmxcBin)CommunityToolkit.Mvvm.dll')">
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" ExcludeAssets="runtime;analyzers;build;buildTransitive" />
   </ItemGroup>
 
   <!-- Copy into DMXControl's Plugins folder (Debug build of the GUI); switched off by deploy.ps1 with /p:DmxcCopy=false -->

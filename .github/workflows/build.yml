@@ -52,9 +52,9 @@ jobs:
           Expand-Archive dmxc-plugin-lib.zip -DestinationPath $lib
           $gui = Join-Path $lib 'GUI'
 
-          # every assembly the project references has to be in the package
+          # every assembly the project always takes from DMXControl has to be in the package
           [xml]$project = Get-Content UwbPlugin/UwbPlugin.csproj
-          $needed = $project.SelectNodes('//Reference/HintPath') | ForEach-Object { $_.InnerText.Replace('$(DmxcBin)', '') }
+          $needed = $project.SelectNodes('//ItemGroup[not(@Condition)]/Reference/HintPath') | ForEach-Object { $_.InnerText.Replace('$(DmxcBin)', '') }
           $missing = $needed | Where-Object { -not (Test-Path (Join-Path $gui $_)) }
           if ($missing) {
             $content = (Get-ChildItem $lib -Recurse -File | ForEach-Object { $_.FullName.Substring($lib.Length + 1) }) -join ', '

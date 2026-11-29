@@ -181,13 +181,13 @@ namespace UwbPlugin
                     return;
                 }
 
+                var client = GrpcManager.getInstance().LookupService<Macro_gClient>();
                 var macros = GuiMacroManager.getInstance();
                 var macro = await macros.GetMacroByID(tag.OffsetMacroId).ConfigureAwait(false)
                             ?? macros.Macros.FirstOrDefault(m => m.Name == MacroName(tagId));
 
                 if (macro == null)
                 {
-                    var client = GrpcManager.getInstance().LookupService<Macro_gClient>();
                     string id = await client.CreateMacroAsync().ConfigureAwait(false);
                     if (string.IsNullOrEmpty(id))
                     {
@@ -205,7 +205,11 @@ namespace UwbPlugin
                     }
                 }
 
-                if (macro.FaderCount < Faders.Length && !await ConfigureAsync(macro, tagId).ConfigureAwait(false))
+                // ask the kernel: DMXControl 3.3.0 has no fader count on the facade
+                var current = (await client.GetMacrosAsync(macro.ID).ConfigureAwait(false)).FirstOrDefault(m => m.Id == macro.ID);
+                if (current == null)
+                    return; // not reachable, tried again later
+                if (current.Faders.Count < Faders.Length && !await ConfigureAsync(macro, tagId).ConfigureAwait(false))
                     return; // status already set; tried again later
 
                 bool assigned = tag.OffsetMacroId != macro.ID;
@@ -253,8 +257,23 @@ namespace UwbPlugin
 
                 // also repeated at every refresh, in case a change got lost (e.g. while reconnecting)
                 foreach (var f in Faders)
-                    if (f.Fader <= macro.FaderCount)
-                        Apply(tagId, f.Value, macro.getFaderValue(f.Fader));
+                    if (TryGetFader(macro, f.Fader, out double position))
+                        Apply(tagId, f.Value, position);
+            }
+        }
+
+        private static bool TryGetFader(IMacroFacade macro, byte number, out double position)
+        {
+            try
+            {
+                position = macro.getFaderValue(number);
+                return true;
+            }
+            catch (NullReferenceException)
+            {
+                // getFaderValue fails like this while the facade has not received a new fader yet; its event follows
+                position = 0;
+                return false;
             }
         }
 

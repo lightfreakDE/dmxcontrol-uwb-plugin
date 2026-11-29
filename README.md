@@ -45,7 +45,7 @@ Offener Punkt: Die Executor-Fader des Offset-Makros ruckelten beim Ziehen. Die W
 ## Voraussetzungen
 
 - Windows, Visual Studio oder .NET SDK mit Unterstützung für `net48`
-- DMXControl 3, gegen dessen Assemblies das Plugin kompiliert wird (x86)
+- DMXControl 3.3.2 oder neuer, gegen dessen Assemblies das Plugin kompiliert wird (x86)
 - Für den normalen Build ein gebautes DMXControl (Debug) in einem Nachbarordner: `..\lumos-git\Lumos\LumosGUI\bin\Debug`, relativ zum Wurzelordner dieses Repos. Mit der Umgebungsvariable `DMXC_BIN` oder `/p:DmxcBin=...` (Pfad mit abschließendem Backslash) lässt sich das ändern.
 
 ## Bauen und installieren
@@ -72,7 +72,7 @@ Optionen: `-InstallDir` (falls DMXControl nicht gefunden wird), `-PluginDir` (an
 
 Der Workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) führt bei jedem Push auf `main`, bei Pull Requests und auf Knopfdruck die Tests aus und baut das Plugin. Dafür lädt er die [Plugin-Bibliotheken von DMXControl](https://www.dmxcontrol.de/files/DMXControl_3/plugin-lib/dmxc-plugin-lib-3.3.0.zip) herunter (Version in `DMXC_LIB_VERSION`). Das Ergebnis (`UwbPlugin.dll`) liegt beim Lauf unter **Actions** als Artefakt zum Herunterladen.
 
-Das Artefakt ist gegen DMXControl **3.3.0** gebaut und in DMXControl nicht erprobt. Passend zur eigenen Version baut `deploy.ps1`.
+Das Artefakt ist gegen die Bibliotheken von DMXControl **3.3.0** gebaut, braucht zum Laufen aber **mindestens 3.3.2** (erst ab dieser Version liefert DMXControl `CommunityToolkit.Mvvm` mit). Es ist in DMXControl nicht erprobt. Passend zur eigenen Version baut `deploy.ps1`.
 
 ### Aktivieren
 
