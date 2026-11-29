@@ -68,6 +68,12 @@ powershell -ExecutionPolicy Bypass -File .\deploy.ps1
 
 Optionen: `-InstallDir` (falls DMXControl nicht gefunden wird), `-PluginDir` (anderer Zielordner), `-Configuration` (Standard `Release`).
 
+### Automatischer Build auf GitHub
+
+Der Workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) führt bei jedem Push auf `main`, bei Pull Requests und auf Knopfdruck die Tests aus und baut das Plugin. Dafür lädt er die [Plugin-Bibliotheken von DMXControl](https://www.dmxcontrol.de/files/DMXControl_3/plugin-lib/dmxc-plugin-lib-3.3.0.zip) herunter (Version in `DMXC_LIB_VERSION`). Das Ergebnis (`UwbPlugin.dll`) liegt beim Lauf unter **Actions** als Artefakt zum Herunterladen.
+
+Das Artefakt ist gegen DMXControl **3.3.0** gebaut und in DMXControl nicht erprobt. Passend zur eigenen Version baut `deploy.ps1`.
+
 ### Aktivieren
 
 DMXControl starten und das Plugin **"UWB Tracking (MaUWB)"** im Plugin-Manager aktivieren. Es erscheint das Menü **"UWB Tracking"** mit

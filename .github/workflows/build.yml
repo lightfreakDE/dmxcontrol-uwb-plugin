@@ -1,0 +1,87 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Reference assemblies that DMXControl Projects publishes for building plugins (their own plugin
+  # workflows use them too). They are only used to compile and are not part of the artifact.
+  DMXC_LIB_VERSION: '3.3.0'
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Test the core
+        run: dotnet run --project UwbPlugin.Tests -c Release
+
+      - name: Cache the DMXControl plugin libraries
+        id: dmxc
+        uses: actions/cache@v6
+        with:
+          path: dmxc-plugin-lib.zip
+          key: dmxc-plugin-lib-${{ env.DMXC_LIB_VERSION }}
+
+      - name: Download the DMXControl plugin libraries
+        if: steps.dmxc.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $url = "https://www.dmxcontrol.de/files/DMXControl_3/plugin-lib/dmxc-plugin-lib-$env:DMXC_LIB_VERSION.zip"
+          Invoke-WebRequest -Uri $url -OutFile dmxc-plugin-lib.zip
+
+      - name: Prepare the libraries
+        shell: pwsh
+        run: |
+          $lib = Join-Path $env:RUNNER_TEMP 'dmxc'
+          Expand-Archive dmxc-plugin-lib.zip -DestinationPath $lib
+          $gui = Join-Path $lib 'GUI'
+
+          # every assembly the project references has to be in the package
+          [xml]$project = Get-Content UwbPlugin/UwbPlugin.csproj
+          $needed = $project.SelectNodes('//Reference/HintPath') | ForEach-Object { $_.InnerText.Replace('$(DmxcBin)', '') }
+          $missing = $needed | Where-Object { -not (Test-Path (Join-Path $gui $_)) }
+          if ($missing) {
+            $content = (Get-ChildItem $lib -Recurse -File | ForEach-Object { $_.FullName.Substring($lib.Length + 1) }) -join ', '
+            Write-Host "::error title=DMXControl libraries::Missing in the package: $($missing -join ', ')"
+            Write-Host "::notice title=Package content::$content"
+            exit 1
+          }
+          "DMXC_BIN=$gui\" >> $env:GITHUB_ENV
+
+      - name: Build the plugin
+        run: dotnet build UwbPlugin/UwbPlugin.csproj -c Release -p:DmxcCopy=false -o dist/uwbplugin
+
+      - name: Summary
+        shell: pwsh
+        run: |
+          $dll = (Resolve-Path dist/uwbplugin/UwbPlugin.dll).Path
+          $refs = [Reflection.Assembly]::LoadFile($dll).GetReferencedAssemblies() |
+              Where-Object { $_.Name -match '^(Lumos|CommunityToolkit|Google|Grpc|WeifenLuo)' } |
+              Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Version)" }
+          Write-Host "::notice title=Built against DMXControl $env:DMXC_LIB_VERSION::$($refs -join ', ')"
+          "Built against the DMXControl $env:DMXC_LIB_VERSION plugin libraries.", '', ($refs | ForEach-Object { "- $_" }) >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload the plugin
+        uses: actions/upload-artifact@v7
+        with:
+          name: uwbplugin-dmxc-${{ env.DMXC_LIB_VERSION }}
+          path: |
+            dist/uwbplugin/UwbPlugin.dll
+            dist/uwbplugin/UwbPlugin.pdb
+          if-no-files-found: error
