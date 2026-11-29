@@ -30,6 +30,7 @@ namespace UwbPlugin.Tests
             AnchorSeen(check);
             MasterFader(check);
             Offsets(check);
+            Motion(check);
         }
 
         private static void RoundTrip(Action<bool, string> check)
@@ -111,8 +112,6 @@ namespace UwbPlugin.Tests
         private static void Offsets(Action<bool, string> check)
         {
             var store = new TagOffsetStore();
-            int events = 0;
-            store.Changed += _ => events++;
 
             store.Set(1, EOffsetValue.X, 0.5, 2);
             store.Set(1, EOffsetValue.Height, -9, 1);
@@ -121,7 +120,7 @@ namespace UwbPlugin.Tests
 
             store.Set(1, EOffsetValue.X, 0.5001, 2);
             store.Set(1, EOffsetValue.Y, double.NaN, 2);
-            check(events == 2, "offsets: tiny changes and invalid values raise no event");
+            check(store.Get(1).X == 0.5 && store.Get(1).Y == 0, "offsets: tiny changes and invalid values are ignored");
 
             var p = o.Apply(new Point3(1, 2, 3));
             store.Set(1, EOffsetValue.Smoothing, -1, 1);
@@ -134,6 +133,21 @@ namespace UwbPlugin.Tests
             store.Reset(1);
             var r = store.Get(1);
             check(r.X == 0 && r.Y == 0 && r.Z == 0 && r.Smoothing == 0, "offsets: reset restores the configured values");
+        }
+
+        private static void Motion(Action<bool, string> check)
+        {
+            var cfg = new UwbConfig { RoomXMin = 0, RoomXMax = 10, RoomYMin = 0, RoomYMax = 8, SmoothingTime = 0, AimHeight = 1.5 };
+            var now = DateTime.UtcNow;
+            var target = new TagState { TagId = 1, Filtered = new Point3(12, 4, 1.2), Timestamp = now };
+
+            var s = new TagMotion().Step(target, new TagOffset { X = -1, Y = 0.5, Z = 0.25 }, cfg, 0.025, now);
+            var aim = s.AimPoint(cfg);
+            check(s.Filtered.X == 12 && aim.X == 9 && aim.Y == 4.5 && aim.Z == 1.75,
+                  "motion: the aim is the room edge plus the offsets, at aim height plus height offset");
+
+            check(new TagMotion().Step(target, default(TagOffset), cfg, 0.025, now.AddSeconds(TagState.LostAfterSeconds + 0.1)) == null,
+                  "motion: nothing is sent for a lost tag");
         }
 
         private static void MasterFader(Action<bool, string> check)

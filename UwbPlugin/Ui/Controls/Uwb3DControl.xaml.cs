@@ -18,16 +18,6 @@ namespace UwbPlugin
     /// </summary>
     public partial class Uwb3DControl : UserControl
     {
-        private static readonly Color[] TagColors =
-        {
-            Colors.OrangeRed, Colors.DodgerBlue, Colors.MediumSeaGreen, Colors.DarkOrange, Colors.MediumOrchid, Colors.Teal
-        };
-
-        private static readonly Color[] HeadColors =
-        {
-            Colors.Gold, Colors.Violet, Colors.Cyan, Colors.LightGreen, Colors.Salmon, Colors.DeepSkyBlue
-        };
-
         private readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
         private readonly PerspectiveCamera camera = new PerspectiveCamera { FieldOfView = 50 };
         private readonly ModelVisual3D sceneVisual = new ModelVisual3D();
@@ -44,8 +34,8 @@ namespace UwbPlugin
             View.Children.Add(sceneVisual);
 
             timer.Tick += (s, e) => Draw();
-            Loaded += (s, e) => { FitToRoom(); timer.Start(); UwbService.Instance.AcquirePolling(); Draw(); };
-            Unloaded += (s, e) => { timer.Stop(); UwbService.Instance.ReleasePolling(); };
+            Loaded += (s, e) => { FitToRoom(); timer.Start(); UwbService.Instance.Devices.Acquire(); Draw(); };
+            Unloaded += (s, e) => { timer.Stop(); UwbService.Instance.Devices.Release(); };
             SizeChanged += (s, e) => Draw();
             MouseDoubleClick += (s, e) => { FitToRoom(); Draw(); };
         }
@@ -57,13 +47,10 @@ namespace UwbPlugin
         private void FitToRoom()
         {
             var cfg = UwbService.Instance.Config;
-            double xmin = Math.Min(cfg.RoomXMin, cfg.RoomXMax), xmax = Math.Max(cfg.RoomXMin, cfg.RoomXMax);
-            double ymin = Math.Min(cfg.RoomYMin, cfg.RoomYMax), ymax = Math.Max(cfg.RoomYMin, cfg.RoomYMax);
-            double zmax = 3;
-            foreach (var a in cfg.Anchors) { xmin = Math.Min(xmin, a.X); xmax = Math.Max(xmax, a.X); ymin = Math.Min(ymin, a.Y); ymax = Math.Max(ymax, a.Y); zmax = Math.Max(zmax, a.Z); }
-            foreach (var h in cfg.Heads) { xmin = Math.Min(xmin, h.X); xmax = Math.Max(xmax, h.X); ymin = Math.Min(ymin, h.Y); ymax = Math.Max(ymax, h.Y); zmax = Math.Max(zmax, h.Z); }
-            center = new Point3D((xmin + xmax) / 2, (ymin + ymax) / 2, zmax / 3);
-            double extent = Math.Max(Math.Max(xmax - xmin, ymax - ymin), zmax);
+            var area = cfg.SceneArea();
+            double zmax = cfg.Anchors.ToList().Select(a => a.Z).Concat(cfg.Heads.ToList().Select(h => h.Z)).Concat(new[] { 3.0 }).Max();
+            center = new Point3D(area.CenterX, area.CenterY, zmax / 3);
+            double extent = Math.Max(Math.Max(area.Width, area.Height), zmax);
             distance = Math.Max(4, extent * 1.6);
             yaw = -60;
             pitch = 35;
@@ -142,7 +129,7 @@ namespace UwbPlugin
                     Material mat;
                     var brush = new SolidColorBrush(kv.Key.Item1);
                     if (kv.Key.Item2)
-                        mat = new EmissiveMaterial(brush);
+                        mat = new MaterialGroup { Children = { new DiffuseMaterial(Brushes.Black), new EmissiveMaterial(brush) } };
                     else
                         mat = new DiffuseMaterial(brush);
                     group.Children.Add(new GeometryModel3D(kv.Value, mat) { BackMaterial = mat });
@@ -264,13 +251,11 @@ namespace UwbPlugin
             var cGrid = Color.FromArgb(255, 120, 120, 130);
             var cRoom = Color.FromRgb(200, 200, 90);
 
-            // extents
-            double xmin = Math.Min(cfg.RoomXMin, cfg.RoomXMax), xmax = Math.Max(cfg.RoomXMin, cfg.RoomXMax);
-            double ymin = Math.Min(cfg.RoomYMin, cfg.RoomYMax), ymax = Math.Max(cfg.RoomYMin, cfg.RoomYMax);
-            double rx0 = xmin, rx1 = xmax, ry0 = ymin, ry1 = ymax;
-            foreach (var a in cfg.Anchors.ToList()) { xmin = Math.Min(xmin, a.X); xmax = Math.Max(xmax, a.X); ymin = Math.Min(ymin, a.Y); ymax = Math.Max(ymax, a.Y); }
-            foreach (var h in cfg.Heads.ToList()) { xmin = Math.Min(xmin, h.X); xmax = Math.Max(xmax, h.X); ymin = Math.Min(ymin, h.Y); ymax = Math.Max(ymax, h.Y); }
-            xmin = Math.Floor(xmin - 1); xmax = Math.Ceiling(xmax + 1); ymin = Math.Floor(ymin - 1); ymax = Math.Ceiling(ymax + 1);
+            // extents: the floor reaches one meter beyond everything
+            var tracked = cfg.Room();
+            var area = cfg.SceneArea().Grow(1);
+            double xmin = Math.Floor(area.XMin), xmax = Math.Ceiling(area.XMax), ymin = Math.Floor(area.YMin), ymax = Math.Ceiling(area.YMax);
+            double rx0 = tracked.XMin, rx1 = tracked.XMax, ry0 = tracked.YMin, ry1 = tracked.YMax;
 
             // floor + 1 m grid
             AddFloorRect(set.Get(cFloor), xmin, ymin, xmax, ymax, -0.005);
@@ -278,7 +263,7 @@ namespace UwbPlugin
             for (double x = xmin; x <= xmax + 1e-9; x += 1) AddTube(grid, new Point3D(x, ymin, 0), new Point3D(x, ymax, 0), 0.008);
             for (double y = ymin; y <= ymax + 1e-9; y += 1) AddTube(grid, new Point3D(xmin, y, 0), new Point3D(xmax, y, 0), 0.008);
 
-            // mapped room rectangle
+            // the room the performers move in
             var room = set.Get(cRoom, true);
             AddTube(room, new Point3D(rx0, ry0, 0.01), new Point3D(rx1, ry0, 0.01), 0.025);
             AddTube(room, new Point3D(rx1, ry0, 0.01), new Point3D(rx1, ry1, 0.01), 0.025);
@@ -306,9 +291,9 @@ namespace UwbPlugin
             foreach (var kv in latest.OrderBy(k => k.Key))
             {
                 var s = kv.Value;
-                if ((DateTime.UtcNow - s.Timestamp).TotalSeconds > 2) continue;
-                var col = TagColors[Math.Abs(kv.Key) % TagColors.Length];
-                double z = cfg.Is3D ? s.Filtered.Z : cfg.AimHeight;
+                if (!s.IsVisible(DateTime.UtcNow)) continue;
+                var col = Palette.Tag(kv.Key);
+                double z = s.Height(cfg);
                 AddSphere(set.Get(col, true), new Point3D(s.Filtered.X, s.Filtered.Y, z), 0.14);
                 AddTube(set.Get(col), new Point3D(s.Filtered.X, s.Filtered.Y, 0), new Point3D(s.Filtered.X, s.Filtered.Y, z), 0.012);
             }
@@ -327,7 +312,7 @@ namespace UwbPlugin
             bool uncalibrated = UncalibratedCheck.IsChecked == true;
             foreach (var h in cfg.Heads.ToList())
             {
-                var col = HeadColors[hi++ % HeadColors.Length];
+                var col = Palette.Head(hi++);
                 var pos = new Point3D(h.X, h.Y, h.Z);
                 AddBox(set.Get(col), pos, 0.32, 0.32, 0.32);
                 AddTube(set.Get(cGrid), new Point3D(h.X, h.Y, 0), pos, 0.01);
@@ -361,7 +346,7 @@ namespace UwbPlugin
 
                 // real position of the device as DMXControl outputs it
                 ActualPosition actual = null;
-                bool haveActual = h.Enabled && svc.HeadActual.TryGetValue(h.Name, out actual) && (DateTime.UtcNow - actual.Time).TotalSeconds < 2;
+                bool haveActual = h.Enabled && svc.Devices.Actual.TryGetValue(h.Name, out actual) && (DateTime.UtcNow - actual.Time).TotalSeconds < 2;
                 if (haveActual)
                 {
                     // learned calibration: where the beam really points for these degrees

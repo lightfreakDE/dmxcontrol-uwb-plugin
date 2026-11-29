@@ -1,18 +1,10 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Diagnostics;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Lumos.GUI.Device;
-using Lumos.GUI.Net;
-using org.dmxc.lumos.Kernel.DeviceProperties;
-using org.dmxc.lumos.Kernel.PropertyType;
-using Lumos.GUI.Net.gClient;
 using LumosLIB.Kernel.Log;
-using LumosProtobuf.Master;
 using UwbPlugin.Core;
 
 namespace UwbPlugin
@@ -24,28 +16,9 @@ namespace UwbPlugin
         public DateTime Time { get; set; }
     }
 
-    public sealed class ActualPosition
-    {
-        public double Pan { get; set; }
-        public double Tilt { get; set; }
-        public DateTime Time { get; set; }
-    }
-
-    public sealed class DeviceInfo
-    {
-        public string Id { get; set; }
-        public string Name { get; set; }
-    }
-
-    public sealed class MasterInfo
-    {
-        public string Id { get; set; }
-        public string Name { get; set; }
-    }
-
     /// <summary>
     /// Owns config, serial/simulation source and tracker for the lifetime of the GUI.
-    /// The window is only a view on this object.
+    /// The windows are only views on this object.
     /// </summary>
     public sealed class UwbService
     {
@@ -53,47 +26,35 @@ namespace UwbPlugin
         private static readonly Lazy<UwbService> instance = new Lazy<UwbService>(() => new UwbService());
         public static UwbService Instance => instance.Value;
 
-        private readonly UwbTracker tracker = new UwbTracker();
         private readonly ConcurrentDictionary<int, TagState> latest = new ConcurrentDictionary<int, TagState>();
         private readonly ConcurrentDictionary<int, TagState> targets = new ConcurrentDictionary<int, TagState>();
+        private readonly object saveLock = new object();
         private CancellationTokenSource loopCts;
-        private ILineSource source;
         private volatile UwbConfig snapshot;
-
         private DateTime runStart = DateTime.UtcNow;
 
         /// <summary>Seconds without a range from an anchor after which it counts as silent.</summary>
         public const double AnchorTimeoutSeconds = 2.0;
 
-        public UwbConfig Config { get; private set; }
+        /// <summary>Seconds without any data after which the connection counts as stalled.</summary>
+        public const double ConnectionTimeoutSeconds = 3.0;
+
+        /// <summary>The live configuration the windows edit; call <see cref="Apply"/> after changes.</summary>
+        public UwbConfig Config { get; }
+
         public bool Running { get; private set; }
-        public string Status { get; private set; } = "Stopped";
+        public string Status { get; private set; } = "Gestoppt";
+        public UwbTracker Tracker { get; } = new UwbTracker();
+        public ILineSource Source { get; private set; }
+
+        /// <summary>Per tag: the smoothed position and aim point of the output loop.</summary>
         public IReadOnlyDictionary<int, TagState> Latest => latest;
-        public ILineSource Source => source;
 
-        /// <summary>
-        /// true = anchor delivers ranges, false = anchor is silent (off, out of range, blocked), null = cannot judge
-        /// (not running, or no data from the device at all, which is a connection problem and not an anchor problem).
-        /// </summary>
-        public bool? AnchorOk(int anchorId)
-        {
-            var src = source;
-            if (!Running || src == null || !src.Connected || src.LineCount == 0)
-                return null;
-            var now = DateTime.UtcNow;
-            if ((now - src.LastDataUtc).TotalSeconds > 3)
-                return null;
+        /// <summary>Per head name: the angles that point it at its tag (updated about 40 times per second).</summary>
+        public ConcurrentDictionary<string, HeadState> HeadStates { get; } = new ConcurrentDictionary<string, HeadState>();
 
-            tracker.AnchorLastSeen.TryGetValue(anchorId, out DateTime seen);
-            var since = seen > runStart ? seen : runStart;
-            return (now - since).TotalSeconds <= AnchorTimeoutSeconds;
-        }
-
-        public bool SendCommand(string text) => source != null && source.Send(text);
-        public UwbTracker Tracker => tracker;
+        /// <summary>Master switch for sending angles to the masters (not saved).</summary>
         public bool SendToMasters { get; set; } = true;
-
-        public event Action<string> StatusChanged;
 
         /// <summary>Live corrections per tag (set from DMXControl executors, runtime values).</summary>
         public TagOffsetStore Offsets { get; } = new TagOffsetStore();
@@ -104,30 +65,74 @@ namespace UwbPlugin
         /// <summary>Drives the PositionMaster of every head with the calculated angles.</summary>
         public HeadMasterOutput HeadOutput { get; }
 
+        /// <summary>The real pan/tilt of the devices linked to the heads.</summary>
+        public DevicePositions Devices { get; }
+
+        public event Action<string> StatusChanged;
+
         private UwbService()
         {
+            Config = UwbConfig.Load();
             HeadOutput = new HeadMasterOutput(this);
             OffsetMacros = new TagOffsetMacros(this, Offsets);
-            Config = UwbConfig.Load();
+            Devices = new DevicePositions(() => Config);
             Apply();
-            tracker.TagUpdated += OnTagUpdated;
+            Tracker.TagUpdated += OnTagUpdated;
         }
 
         /// <summary>Hands a fresh snapshot of the (UI-edited) config to the tracker.</summary>
         public void Apply()
         {
             snapshot = Config.Clone();
-            tracker.Configure(snapshot);
+            Tracker.Configure(snapshot);
         }
 
-        public void Save() => Config.Save();
+        public void Save()
+        {
+            lock (saveLock)
+                Config.Save();
+        }
+
+        /// <summary>Keeps a master or macro assignment that was made in the background.</summary>
+        internal void SaveAssignment()
+        {
+            try
+            {
+                Apply();
+                Save();
+            }
+            catch (Exception e)
+            {
+                log.Warn("UWB: unable to save the assignment: {0}", e.Message);
+            }
+        }
+
+        /// <summary>
+        /// true = anchor delivers ranges, false = anchor is silent (off, out of range, blocked), null = cannot judge
+        /// (not running, or no data from the device at all, which is a connection problem and not an anchor problem).
+        /// </summary>
+        public bool? AnchorOk(int anchorId)
+        {
+            var src = Source;
+            if (!Running || src == null || !src.Connected || src.LineCount == 0)
+                return null;
+            var now = DateTime.UtcNow;
+            if ((now - src.LastDataUtc).TotalSeconds > ConnectionTimeoutSeconds)
+                return null;
+
+            Tracker.AnchorLastSeen.TryGetValue(anchorId, out DateTime seen);
+            var since = seen > runStart ? seen : runStart;
+            return (now - since).TotalSeconds <= AnchorTimeoutSeconds;
+        }
+
+        public bool SendCommand(string text) => Source != null && Source.Send(text);
 
         public void Start()
         {
             Stop();
             Apply();
             runStart = DateTime.UtcNow;
-            tracker.ResetFilters();
+            Tracker.ResetFilters();
             latest.Clear();
             targets.Clear();
             HeadStates.Clear();
@@ -136,28 +141,29 @@ namespace UwbPlugin
             var loopToken = loopCts.Token;
             Task.Run(() => OutputLoop(loopToken), loopToken);
 
-            source = Config.Simulation
+            Source = Config.Simulation
                 ? (ILineSource)new SimulatorLineSource(() => snapshot)
                 : new SerialLineSource(Config.PortName, Config.BaudRate, Config.DtrEnable, Config.StartupCommand);
-            source.LineReceived += tracker.ProcessLine;
-            source.StatusChanged += SetStatus;
+            Source.LineReceived += Tracker.ProcessLine;
+            Source.StatusChanged += SetStatus;
             Running = true;
-            source.Start();
+            Source.Start();
         }
 
         public void Stop()
         {
             loopCts?.Cancel();
             loopCts = null;
+            var source = Source;
             if (source != null)
             {
-                source.LineReceived -= tracker.ProcessLine;
+                source.LineReceived -= Tracker.ProcessLine;
                 source.StatusChanged -= SetStatus;
                 source.Dispose();
-                source = null;
+                Source = null;
             }
             Running = false;
-            SetStatus("Stopped");
+            SetStatus("Gestoppt");
         }
 
         private void SetStatus(string s)
@@ -171,12 +177,11 @@ namespace UwbPlugin
 
         /// <summary>
         /// Runs at a fixed ~40 Hz independent of the measurement rate: eases every tag's output towards its target
-        /// (so it keeps decelerating between two measurements), calculates the angles of the heads that follow it.
+        /// (so it keeps decelerating between two measurements) and calculates the angles of the heads that follow it.
         /// </summary>
         private void OutputLoop(CancellationToken token)
         {
-            var smoothers = new Dictionary<int, TagSmoother>();
-            var offsetSmoothers = new Dictionary<int, TagSmoother>();
+            var motions = new Dictionary<int, TagMotion>();
             var sw = Stopwatch.StartNew();
             double prev = sw.Elapsed.TotalSeconds;
 
@@ -190,36 +195,12 @@ namespace UwbPlugin
 
                 foreach (var kv in targets)
                 {
-                    var t = kv.Value;
-                    if (!smoothers.TryGetValue(kv.Key, out TagSmoother sm))
-                        smoothers[kv.Key] = sm = new TagSmoother();
-                    if (!offsetSmoothers.TryGetValue(kv.Key, out TagSmoother osm))
-                        offsetSmoothers[kv.Key] = osm = new TagSmoother();
+                    if (!motions.TryGetValue(kv.Key, out TagMotion motion))
+                        motions[kv.Key] = motion = new TagMotion();
 
-                    if ((DateTime.UtcNow - t.Timestamp).TotalSeconds > 1.5)
-                    {
-                        sm.Reset(); // tag lost: stop sending, jump to the new position when it returns
+                    var output = motion.Step(kv.Value, Offsets.Get(kv.Key), cfg, dt, DateTime.UtcNow);
+                    if (output == null)
                         continue;
-                    }
-
-                    TagOffset offset = Offsets.Get(kv.Key);
-                    double followTime = offset.FollowTime(cfg.SmoothingTime);
-                    Point3 p = sm.Step(t.Filtered, dt, followTime);
-                    // fader moves arrive in steps: ease the offsets in as well
-                    Point3 shift = osm.Step(new Point3(offset.X, offset.Y, offset.Z), dt, Math.Max(followTime, 0.15));
-                    // outside the room the lights stay at its edge (in hold mode the tracker delivers no outside positions)
-                    var aim = new TagOffset { X = shift.X, Y = shift.Y }.Apply(UwbTracker.ClampToRoom(cfg, p));
-                    var output = new TagState
-                    {
-                        TagId = t.TagId,
-                        Raw = t.Raw,
-                        Filtered = p,
-                        RmsError = t.RmsError,
-                        AnchorsUsed = t.AnchorsUsed,
-                        Timestamp = t.Timestamp,
-                        Aim = aim,
-                        HeightOffset = shift.Z
-                    };
                     latest[kv.Key] = output;
                     UpdateHeads(cfg, output);
                 }
@@ -228,9 +209,6 @@ namespace UwbPlugin
             }
         }
 
-        /// <summary>Per head name: the angles that point it at its tag (updated about 40 times per second).</summary>
-        public ConcurrentDictionary<string, HeadState> HeadStates { get; } = new ConcurrentDictionary<string, HeadState>();
-
         private void UpdateHeads(UwbConfig cfg, TagState tag)
         {
             foreach (var h in cfg.Heads)
@@ -238,7 +216,7 @@ namespace UwbPlugin
                 if (!h.Enabled || h.TagId != tag.TagId)
                     continue;
 
-                var target = new Point3(tag.Aim.X, tag.Aim.Y, (cfg.Is3D ? tag.Filtered.Z : cfg.AimHeight) + tag.HeightOffset);
+                var target = tag.AimPoint(cfg);
                 HeadStates.TryGetValue(h.Name, out HeadState old);
                 var aim = Aiming.Aim(h, target, old != null && old.Aim.Ok ? old.Aim.Pan : (double?)null);
                 HeadStates[h.Name] = new HeadState { Target = target, Aim = aim, Time = DateTime.UtcNow };
@@ -247,123 +225,6 @@ namespace UwbPlugin
                     HeadOutput.Publish(h, aim, DateTime.UtcNow);
                 else
                     HeadOutput.Status[h.Name] = "Senden ist ausgeschaltet (Haken \"Winkel an die Lampen-Master senden\")";
-            }
-        }
-
-        internal static SetMasterValueRequest Fader(string masterId, string name, double value01) =>
-            new SetMasterValueRequest
-            {
-                MasterId = masterId,
-                Fader = new MasterFaderDescriptor { MasterId = masterId, Name = name, Absolut = value01 }
-            };
-
-        #region Real device position (read from DMXControl)
-
-        /// <summary>Per head name: the pan/tilt the device really outputs right now (degrees as DMXControl shows them).</summary>
-        public ConcurrentDictionary<string, ActualPosition> HeadActual { get; } = new ConcurrentDictionary<string, ActualPosition>();
-
-        private int pollConsumers;
-        private CancellationTokenSource pollCts;
-        private readonly object pollLock = new object();
-
-        /// <summary>Views that show the real head positions call this while they are visible; polling runs only then.</summary>
-        public void AcquirePolling()
-        {
-            lock (pollLock)
-            {
-                if (++pollConsumers != 1) return;
-                pollCts = new CancellationTokenSource();
-                var token = pollCts.Token;
-                Task.Run(() => PollLoop(token), token);
-            }
-        }
-
-        public void ReleasePolling()
-        {
-            lock (pollLock)
-            {
-                if (pollConsumers > 0 && --pollConsumers == 0)
-                {
-                    pollCts?.Cancel();
-                    pollCts = null;
-                }
-            }
-        }
-
-        private async Task PollLoop(CancellationToken token)
-        {
-            while (!token.IsCancellationRequested)
-            {
-                try
-                {
-                    foreach (var h in Config.Heads.ToList())
-                    {
-                        if (!h.Enabled || string.IsNullOrEmpty(h.DeviceId)) continue;
-                        var pos = await ReadActualPositionAsync(h.DeviceId).ConfigureAwait(false);
-                        if (pos != null)
-                            HeadActual[h.Name] = new ActualPosition { Pan = pos.Pan, Tilt = pos.Tilt, Time = DateTime.UtcNow };
-                    }
-                }
-                catch (Exception e)
-                {
-                    log.Debug("UWB: reading head positions failed: {0}", e.Message);
-                }
-                token.WaitHandle.WaitOne(150);
-            }
-        }
-
-        /// <summary>Current output pan/tilt of a device, or null when unavailable (not connected, no position property).</summary>
-        public static async Task<Position> ReadActualPositionAsync(string deviceId)
-        {
-            var dev = await DeviceManager.getInstance().GetDeviceByID(deviceId).ConfigureAwait(false);
-            var prop = dev?.GUIProperties.FirstOrDefault(p => p.PropertyType == EPropertyType.Position);
-            if (prop == null) return null;
-            return await prop.CurrentOutputValue().ConfigureAwait(false) as Position;
-        }
-
-        /// <summary>Devices of the project that have a position property (moving heads).</summary>
-        public static List<DeviceInfo> GetPositionDevices()
-        {
-            try
-            {
-                return DeviceManager.getInstance().Devices
-                    .Where(d => d.GUIProperties.Any(p => p.PropertyType == EPropertyType.Position))
-                    .OrderBy(d => d.Number)
-                    .Select(d => new DeviceInfo { Id = d.ID, Name = d.Number + " - " + d.Name })
-                    .ToList();
-            }
-            catch (Exception e)
-            {
-                log.Warn("UWB: unable to list devices: {0}", e.Message);
-                return new List<DeviceInfo>();
-            }
-        }
-
-        #endregion
-
-        public async Task<List<MasterInfo>> GetPositionMastersAsync()
-        {
-            try
-            {
-                var client = GrpcManager.getInstance().LookupService<Master_gClient>();
-                if (client == null)
-                {
-                    log.Warn("UWB: Master_gClient not available");
-                    return new List<MasterInfo>();
-                }
-
-                var all = (await client.GetMastersAsync().ConfigureAwait(false)).ToList();
-                var result = all.Where(m => m.Type == EMasterType.Position)
-                                .OrderBy(m => m.Number)
-                                .Select(m => new MasterInfo { Id = m.MasterId, Name = m.Number + " - " + (string.IsNullOrEmpty(m.DisplayName) ? m.Name : m.DisplayName) })
-                                .ToList();
-                log.Info("UWB: kernel reported {0} masters, {1} of them position masters", all.Count, result.Count);
-                return result;
-            }
-            catch (Exception e)
-            {
-                log.Warn("UWB: unable to load masters: {0}", e.Message);
-                return new List<MasterInfo>();
             }
         }
     }

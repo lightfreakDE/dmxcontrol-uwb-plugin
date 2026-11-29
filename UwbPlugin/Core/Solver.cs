@@ -4,20 +4,6 @@ using System.Linq;
 
 namespace UwbPlugin.Core
 {
-    public sealed class AnchorPosition
-    {
-        public int Id { get; set; }
-        public double X { get; set; }
-        public double Y { get; set; }
-        public double Z { get; set; }
-    }
-
-    public struct Point3
-    {
-        public double X, Y, Z;
-        public Point3(double x, double y, double z) { X = x; Y = y; Z = z; }
-    }
-
     /// <summary>Gauss-Newton least squares trilateration (2D with known tag height, or full 3D).</summary>
     public static class Solver
     {
@@ -29,7 +15,7 @@ namespace UwbPlugin.Core
         /// <param name="is3D">false: solve X/Y only, using tagHeight to flatten slanted ranges</param>
         /// <param name="tagHeight">tag Z in meters (used in 2D mode)</param>
         /// <param name="rmsError">RMS residual in meters</param>
-        public static bool TrySolve(IDictionary<int, double> ranges, IList<AnchorPosition> anchors, bool is3D, double tagHeight, out Point3 result, out double rmsError)
+        public static bool TrySolve(IDictionary<int, double> ranges, IList<AnchorConfig> anchors, bool is3D, double tagHeight, out Point3 result, out double rmsError)
         {
             result = default(Point3);
             rmsError = double.NaN;

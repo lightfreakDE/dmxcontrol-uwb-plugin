@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Lumos.GUI.Device;
+using Lumos.GUI.Facade.Master;
 using Lumos.GUI.Net;
 using Lumos.GUI.Net.gClient;
 using LumosLIB.Kernel.Log;
@@ -53,7 +54,7 @@ namespace UwbPlugin
         /// <summary>Per head name: what is happening with its master (shown in the UI).</summary>
         public ConcurrentDictionary<string, string> Status { get; } = new ConcurrentDictionary<string, string>();
 
-        /// <summary>A master was created or assigned to a head.</summary>
+        /// <summary>A master was created or assigned to a head (raised on a background thread).</summary>
         public event Action MastersChanged;
 
         internal HeadMasterOutput(UwbService svc)
@@ -116,9 +117,8 @@ namespace UwbPlugin
         {
             try
             {
-                var client = GrpcManager.getInstance().LookupService<Master_gClient>();
-                bool okPan = await client.SetMasterValueAsync(UwbService.Fader(masterId, "Pan", pan)).ConfigureAwait(false);
-                bool okTilt = await client.SetMasterValueAsync(UwbService.Fader(masterId, "Tilt", tilt)).ConfigureAwait(false);
+                bool okPan = await DmxcTools.SetMasterFaderAsync(masterId, "Pan", pan).ConfigureAwait(false);
+                bool okTilt = await DmxcTools.SetMasterFaderAsync(masterId, "Tilt", tilt).ConfigureAwait(false);
                 if (okPan && okTilt)
                 {
                     Status[headName] = okText;
@@ -163,34 +163,25 @@ namespace UwbPlugin
                 if (head == null)
                     return;
 
-                var client = GrpcManager.getInstance().LookupService<Master_gClient>();
-                if (client == null)
+                if (!DmxcTools.ProjectReady)
                 {
-                    Status[headName] = "Warte auf DMXControl (Master-Dienst noch nicht verfügbar)";
-                    return;
-                }
-                var all = (await client.GetMastersAsync().ConfigureAwait(false)).ToList();
-                if (all.Count == 0)
-                {
-                    // every loaded project has at least its special masters: nothing here means "not ready"
                     Status[headName] = "Warte auf DMXControl (noch keine Master geladen)";
                     return;
                 }
 
-                var positions = all.Where(m => m.Type == EMasterType.Position).ToList();
+                var masters = MasterManager.getInstance();
                 string wantedName = NAME_PREFIX + head.Name;
                 // the kernel names every new master "PositionMaster n" (read only); the plugin labels it with the display name
-                var existing = positions.FirstOrDefault(m => m.MasterId == head.MasterId)
-                               ?? positions.FirstOrDefault(m => m.DisplayName == wantedName);
+                var master = await masters.GetPositionMasterByID(head.MasterId).ConfigureAwait(false)
+                             ?? masters.PositionMasters.FirstOrDefault(m => m.DisplayName == wantedName);
 
-                string id = existing?.MasterId;
-                bool unlabeled = existing != null && (string.IsNullOrEmpty(existing.DisplayName) || existing.DisplayName == existing.Name);
-                bool labeledByPlugin = existing?.DisplayName != null && existing.DisplayName.StartsWith(NAME_PREFIX, StringComparison.Ordinal);
+                bool unlabeled = master != null && (string.IsNullOrEmpty(master.DisplayName) || master.DisplayName == master.Name);
+                bool labeledByPlugin = master?.DisplayName != null && master.DisplayName.StartsWith(NAME_PREFIX, StringComparison.Ordinal);
                 // adopt: the user pressed the button, so a still unlabeled master assigned to this head is taken over
-                bool owned = existing != null && (existing.MasterId == head.OwnedMasterId || labeledByPlugin || (adopt && unlabeled));
-                bool setLabel = owned && existing.DisplayName != wantedName && (unlabeled || labeledByPlugin);
+                bool owned = master != null && (master.ID == head.OwnedMasterId || labeledByPlugin || (adopt && unlabeled));
+                bool setLabel = owned && master.DisplayName != wantedName && (unlabeled || labeledByPlugin);
 
-                if (id == null)
+                if (master == null)
                 {
                     if (!svc.Config.AutoCreateHeadMasters)
                     {
@@ -199,43 +190,47 @@ namespace UwbPlugin
                         return;
                     }
 
-                    id = await client.CreateMasterAsync(EMasterType.Position, wantedName).ConfigureAwait(false);
-                    if (string.IsNullOrEmpty(id))
+                    var client = GrpcManager.getInstance().LookupService<Master_gClient>();
+                    string newId = await client.CreateMasterAsync(EMasterType.Position, wantedName).ConfigureAwait(false);
+                    if (string.IsNullOrEmpty(newId))
                     {
                         Status[headName] = "Position-Master konnte nicht angelegt werden";
                         return;
                     }
                     owned = true;
                     setLabel = true;
-                    head.OwnedMasterId = id;
+                    head.OwnedMasterId = newId;
                     log.Info("UWB: created position master for head '{0}'", head.Name);
+
+                    master = await DmxcTools.WaitForFacadeAsync(() => masters.GetPositionMasterByID(newId)).ConfigureAwait(false);
+                    if (master == null)
+                    {
+                        // remember it, so that the next attempt does not create another one
+                        head.MasterId = newId;
+                        Status[headName] = "Position-Master ist noch nicht verfügbar";
+                        return;
+                    }
                 }
 
                 // take over the range of the real device, if one is linked
                 await ReadDeviceRangeAsync(head).ConfigureAwait(false);
 
-                MasterAccess master = await MasterAccess.FindAsync(id).ConfigureAwait(false);
-                if (master == null)
-                {
-                    Status[headName] = "Position-Master ist noch nicht verfügbar";
-                    return;
-                }
-
                 bool labelFailed = false;
                 if (owned)
                 {
-                    head.OwnedMasterId = id;
+                    head.OwnedMasterId = master.ID;
                     if (setLabel)
                     {
-                        labelFailed = !await master.SetDisplayNameAsync(wantedName).ConfigureAwait(false);
+                        labelFailed = !await master.setParameterAsync(MasterParameters.PARA_DISPLAY_NAME, wantedName).ConfigureAwait(false);
                         if (labelFailed)
                             log.Warn("UWB: unable to set the display name '{0}' on a position master", wantedName);
                     }
-                    await master.SetRangeAsync(head).ConfigureAwait(false);
+                    await SetIfDifferentAsync(master, MasterParameters.PARA_MIN, head.PanMin, head.TiltMin).ConfigureAwait(false);
+                    await SetIfDifferentAsync(master, MasterParameters.PARA_MAX, head.PanMax, head.TiltMax).ConfigureAwait(false);
                 }
 
-                var min = await master.GetAsync(MasterParameters.PARA_MIN).ConfigureAwait(false);
-                var max = await master.GetAsync(MasterParameters.PARA_MAX).ConfigureAwait(false);
+                var min = await GetPositionAsync(master, MasterParameters.PARA_MIN).ConfigureAwait(false);
+                var max = await GetPositionAsync(master, MasterParameters.PARA_MAX).ConfigureAwait(false);
                 if (min == null || max == null)
                 {
                     Status[headName] = "Min/Max des Position-Masters nicht lesbar";
@@ -247,6 +242,7 @@ namespace UwbPlugin
                 b.TiltMin = min.Tilt;
                 b.TiltMax = max.Tilt;
 
+                string id = master.ID;
                 bool assigned = head.MasterId != id;
                 head.MasterId = id;
                 b.ConfiguredId = id;
@@ -262,15 +258,7 @@ namespace UwbPlugin
 
                 if (assigned || setLabel)
                 {
-                    try
-                    {
-                        svc.Apply();
-                        svc.Save();
-                    }
-                    catch (Exception e)
-                    {
-                        log.Warn("UWB: unable to save the master assignment: {0}", e.Message);
-                    }
+                    svc.SaveAssignment();
                     MastersChanged?.Invoke();
                 }
             }
@@ -285,6 +273,17 @@ namespace UwbPlugin
                 b.Ensuring = 0;
                 gate.Release();
             }
+        }
+
+        private static async Task<Position> GetPositionAsync(IMasterFacade master, string parameter) =>
+            await master.getParameterAsync(parameter).ConfigureAwait(false) as Position;
+
+        private static async Task SetIfDifferentAsync(IMasterFacade master, string parameter, double pan, double tilt)
+        {
+            var current = await GetPositionAsync(master, parameter).ConfigureAwait(false);
+            if (current != null && Math.Abs(current.Pan - pan) < 0.01 && Math.Abs(current.Tilt - tilt) < 0.01)
+                return;
+            await master.setParameterAsync(parameter, new Position(pan, tilt)).ConfigureAwait(false);
         }
 
         private static Task ReadDeviceRangeAsync(HeadConfig head)
@@ -315,49 +314,6 @@ namespace UwbPlugin
                     log.Debug("UWB: unable to read the pan/tilt range of a device: {0}", e.Message);
                 }
             });
-        }
-
-        /// <summary>Small wrapper around the GUI's master facade (parameters Min / Max).</summary>
-        private sealed class MasterAccess
-        {
-            private readonly Lumos.GUI.Facade.Master.IMasterFacade facade;
-
-            private MasterAccess(Lumos.GUI.Facade.Master.IMasterFacade facade)
-            {
-                this.facade = facade;
-            }
-
-            public static async Task<MasterAccess> FindAsync(string id)
-            {
-                // a freshly created master needs a moment until the GUI knows it
-                for (int attempt = 0; attempt < 10; attempt++)
-                {
-                    var f = await MasterManager.getInstance().GetMasterByID(id).ConfigureAwait(false);
-                    if (f != null)
-                        return new MasterAccess(f);
-                    await Task.Delay(300).ConfigureAwait(false);
-                }
-                return null;
-            }
-
-            public async Task<bool> SetDisplayNameAsync(string name) =>
-                await facade.setParameterAsync(MasterParameters.PARA_DISPLAY_NAME, name).ConfigureAwait(false);
-
-            public async Task<Position> GetAsync(string parameter) => await facade.getParameterAsync(parameter).ConfigureAwait(false) as Position;
-
-            public async Task SetRangeAsync(HeadConfig head)
-            {
-                await SetIfDifferentAsync(MasterParameters.PARA_MIN, head.PanMin, head.TiltMin).ConfigureAwait(false);
-                await SetIfDifferentAsync(MasterParameters.PARA_MAX, head.PanMax, head.TiltMax).ConfigureAwait(false);
-            }
-
-            private async Task SetIfDifferentAsync(string parameter, double pan, double tilt)
-            {
-                var current = await GetAsync(parameter).ConfigureAwait(false);
-                if (current != null && Math.Abs(current.Pan - pan) < 0.01 && Math.Abs(current.Tilt - tilt) < 0.01)
-                    return;
-                await facade.setParameterAsync(parameter, new Position(pan, tilt)).ConfigureAwait(false);
-            }
         }
     }
 }

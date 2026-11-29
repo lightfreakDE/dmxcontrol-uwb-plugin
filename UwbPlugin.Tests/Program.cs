@@ -54,15 +54,15 @@ namespace UwbPlugin.Tests
             Check(RangeParser.TryParse("NGE=tid:0,mask:07,seq:115,range:(33,61,31,0,0,0,0,0),ancid:(0,1,2,-1,-1,-1,-1,-1)", out _) == false, "parser: truncated first line is ignored");
         }
 
-        private static List<AnchorPosition> Anchors() => new List<AnchorPosition>
+        private static List<AnchorConfig> Anchors() => new List<AnchorConfig>
         {
-            new AnchorPosition { Id = 0, X = 0, Y = 0, Z = 2.5 },
-            new AnchorPosition { Id = 1, X = 10, Y = 0, Z = 2.5 },
-            new AnchorPosition { Id = 2, X = 5, Y = 8, Z = 2.5 },
-            new AnchorPosition { Id = 3, X = 0, Y = 8, Z = 3.5 },
+            new AnchorConfig { Id = 0, X = 0, Y = 0, Z = 2.5 },
+            new AnchorConfig { Id = 1, X = 10, Y = 0, Z = 2.5 },
+            new AnchorConfig { Id = 2, X = 5, Y = 8, Z = 2.5 },
+            new AnchorConfig { Id = 3, X = 0, Y = 8, Z = 3.5 },
         };
 
-        private static Dictionary<int, double> Ranges(double x, double y, double z, IEnumerable<AnchorPosition> a) =>
+        private static Dictionary<int, double> Ranges(double x, double y, double z, IEnumerable<AnchorConfig> a) =>
             a.ToDictionary(p => p.Id, p => Math.Sqrt((x - p.X) * (x - p.X) + (y - p.Y) * (y - p.Y) + (z - p.Z) * (z - p.Z)));
 
         private static void Solve2D()
@@ -89,9 +89,9 @@ namespace UwbPlugin.Tests
 
         private static void CollinearRejected()
         {
-            var a = new List<AnchorPosition>
+            var a = new List<AnchorConfig>
             {
-                new AnchorPosition { Id = 0, X = 0, Y = 0 }, new AnchorPosition { Id = 1, X = 5, Y = 0 }, new AnchorPosition { Id = 2, X = 10, Y = 0 },
+                new AnchorConfig { Id = 0, X = 0, Y = 0 }, new AnchorConfig { Id = 1, X = 5, Y = 0 }, new AnchorConfig { Id = 2, X = 10, Y = 0 },
             };
             bool ok = Solver.TrySolve(new Dictionary<int, double> { { 0, 3 }, { 1, 3 }, { 2, 8 } }, a, false, 0, out _, out _);
             Check(!ok, "solver: collinear anchors rejected (mirror ambiguity)");
@@ -108,10 +108,26 @@ namespace UwbPlugin.Tests
         private static void Mapping()
         {
             var cfg = new UwbConfig { RoomXMin = 0, RoomXMax = 10, RoomYMin = 0, RoomYMax = 8 };
-            var inside = UwbTracker.ClampToRoom(cfg, new Point3(5, 2, 1.5));
+            var inside = cfg.Room().Clamp(new Point3(5, 2, 1.5));
             Check(inside.X == 5 && inside.Y == 2 && inside.Z == 1.5, "room: a position inside is not changed");
-            var outside = UwbTracker.ClampToRoom(cfg, new Point3(-100, 100, 1.5));
+            var outside = cfg.Room().Clamp(new Point3(-100, 100, 1.5));
             Check(outside.X == 0 && outside.Y == 8 && outside.Z == 1.5, "room: a position outside is limited to the edge");
+
+            var swapped = new UwbConfig { RoomXMin = 10, RoomXMax = 0, RoomYMin = 8, RoomYMax = 0 };
+            Check(swapped.Room().Contains(new Point3(5, 2, 0)) && swapped.Room().Width == 10, "room: corners may be entered in any order");
+            swapped.Anchors.Add(new AnchorConfig { Id = 0, X = -2, Y = 12 });
+            var area = swapped.SceneArea();
+            Check(area.XMin == -2 && area.YMax == 12 && area.XMax == 10, "room: the view area includes anchors outside the room");
+
+            using (var sim = new SimulatorLineSource(() => UwbConfig.CreateDefault()))
+            {
+                var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+                sim.LineReceived += lines.Enqueue;
+                sim.Start();
+                var until = DateTime.UtcNow.AddSeconds(2);
+                while (lines.Count < 3 && DateTime.UtcNow < until) System.Threading.Thread.Sleep(20);
+                Check(lines.TryPeek(out string first) && RangeParser.TryParse(first, out RangeFrame f) && f.Ranges.Count == 3 && sim.LineCount >= 3, "simulator: produces lines the parser reads");
+            }
         }
 
         private static void TrackerEndToEnd()
@@ -232,7 +248,7 @@ namespace UwbPlugin.Tests
                 if (hold)
                     Check(s == null && t.Diagnostics[0].Warning.Contains("ausserhalb"), "outside: hold mode keeps the last position and explains why");
                 else
-                    Check(s != null && UwbTracker.ClampToRoom(cfg, s.Filtered).X == cfg.RoomXMax && t.Diagnostics[0].Warning.Contains("ausserhalb"), "outside: clamp mode keeps tracking, the aim is the room edge");
+                    Check(s != null && cfg.Room().Clamp(s.Filtered).X == cfg.RoomXMax && t.Diagnostics[0].Warning.Contains("ausserhalb"), "outside: clamp mode keeps tracking, the aim is the room edge");
                 Check(inside != null, "outside: position inside the room is reported normally");
             }
         }

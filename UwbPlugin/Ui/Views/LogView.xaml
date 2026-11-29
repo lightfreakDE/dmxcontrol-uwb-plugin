@@ -1,0 +1,27 @@
+<UserControl x:Class="UwbPlugin.LogView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/UwbPlugin;component/Ui/UwbStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <DockPanel Margin="8">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+            <CheckBox DockPanel.Dock="Left" Content="Pause" IsChecked="{Binding Paused}" Margin="0,0,12,0"/>
+            <Button DockPanel.Dock="Left" Content="Leeren" Command="{Binding ClearCommand}" Margin="0,0,20,0"/>
+            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Label}" Text="Befehl senden"/>
+            <Button DockPanel.Dock="Right" Content="Senden" Command="{Binding SendCommand}" Margin="0"/>
+            <TextBox Margin="0,0,6,0" Text="{Binding Command, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="Wird mit CR LF an das Gerät gesendet, z. B. ein AT-Befehl">
+                <TextBox.InputBindings>
+                    <KeyBinding Key="Return" Command="{Binding SendCommand}"/>
+                </TextBox.InputBindings>
+            </TextBox>
+        </DockPanel>
+        <ListBox x:Name="List" FontFamily="Consolas" FontSize="12" ItemsSource="{Binding Lines}"/>
+    </DockPanel>
+</UserControl>

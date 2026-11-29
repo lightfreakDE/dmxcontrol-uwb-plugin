@@ -6,7 +6,7 @@
     <RootNamespace>UwbPlugin.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Core is dependency free; Sources.cs needs System.IO.Ports and is covered by manual tests -->
-    <Compile Include="..\UwbPlugin\Core\*.cs" Exclude="..\UwbPlugin\Core\Sources.cs" LinkBase="Core" />
+    <!-- Core has no DMXControl dependency; only the serial port source needs System.IO.Ports and is left out -->
+    <Compile Include="..\UwbPlugin\Core\*.cs" Exclude="..\UwbPlugin\Core\SerialLineSource.cs" LinkBase="Core" />
   </ItemGroup>
 </Project>

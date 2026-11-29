@@ -1,8 +1,9 @@
 using System;
 using System.Collections.ObjectModel;
-using System.Threading.Tasks;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms.Integration;
+using System.Windows.Interop;
 using Lumos.GUI;
 using Lumos.GUI.Actions;
 using Lumos.GUI.GuiActions;
@@ -10,12 +11,11 @@ using Lumos.GUI.Plugin;
 using Lumos.GUI.Windows;
 using LumosLIB.Kernel.Log;
 using WeifenLuo.WinFormsUI.Docking;
-using BaseWindowType = Lumos.GUI.BaseWindow.BaseWindow;
 
 namespace UwbPlugin
 {
     /// <summary>
-    /// GUI plugin: adds a "UWB Tracking" main menu entry that opens the configuration window.
+    /// GUI plugin: adds a "UWB Tracking" main menu entry that opens the configuration window and the dockable views.
     /// </summary>
     public class UwbGuiPlugin : GuiPluginBase, IActionProvider
     {
@@ -38,8 +38,7 @@ namespace UwbPlugin
         public override void connectionClosing()
         {
             // no more traffic to the kernel while DMXControl disconnects / shuts down
-            UwbService.Instance.Stop();
-            UwbService.Instance.Save();
+            StopService();
             base.connectionClosing();
         }
 
@@ -64,8 +63,7 @@ namespace UwbPlugin
 
         protected override void shutdownPlugin()
         {
-            UwbService.Instance.Stop();
-            UwbService.Instance.Save();
+            StopService();
 
             var w = window;
             window = null;
@@ -75,12 +73,19 @@ namespace UwbPlugin
                 catch (Exception e) { log.Warn("UWB: unable to close window: {0}", e.Message); }
             }
 
-
             RunOnUi(() =>
             {
-                if (FindDockWindow<UwbLiveWindow>() != null) UnregisterDockWindow<UwbLiveWindow>();
-                if (FindDockWindow<Uwb3DWindow>() != null) UnregisterDockWindow<Uwb3DWindow>();
+                RemoveDockWindow<UwbLiveWindow>();
+                RemoveDockWindow<Uwb3DWindow>();
             });
+        }
+
+        private static void StopService()
+        {
+            var svc = UwbService.Instance;
+            svc.Stop();
+            svc.OffsetMacros.Clear();
+            svc.Save();
         }
 
         private static void RunOnUi(Action a)
@@ -92,37 +97,20 @@ namespace UwbPlugin
                 a();
         }
 
-        private static T FindDockWindow<T>() where T : BaseWindowType =>
-            WindowManager.getInstance().GuiWindows.OfType<T>().FirstOrDefault();
-
-        // WinForms docking window: must be created and registered on the GUI thread
-        private static void RegisterDockWindow<T>() where T : BaseWindowType, new()
+        private static void RemoveDockWindow<T>() where T : UwbDockWindow
         {
-            try
-            {
-                if (FindDockWindow<T>() == null)
-                {
-                    WindowManager.getInstance().AddWindow(new T());
-                    log.Info("UWB window registered: {0}", typeof(T).Name);
-                }
-            }
-            catch (Exception e)
-            {
-                log.Error("Unable to register UWB window", e);
-            }
-        }
-
-        private static void UnregisterDockWindow<T>() where T : BaseWindowType
-        {
-            var w = FindDockWindow<T>();
+            var w = UwbDockWindow.Existing<T>();
             if (w == null) return;
             WindowManager.getInstance().RemoveWindow(w);
             w.Close();
             w.Dispose();
         }
 
-        /// <summary>Opens a dockable UWB window (creates and registers it when needed). Returns an error text or null.</summary>
-        public static string ShowDockWindow<T>() where T : BaseWindowType, new()
+        /// <summary>
+        /// Opens a dockable UWB window (creates and registers it when needed). Returns an error text or null.
+        /// Windows are only registered on demand: registering them while the plugin starts breaks the main menu.
+        /// </summary>
+        public static string ShowDockWindow<T>() where T : UwbDockWindow, new()
         {
             try
             {
@@ -131,12 +119,11 @@ namespace UwbPlugin
                 {
                     try
                     {
-                        RegisterDockWindow<T>();
-                        var w = FindDockWindow<T>();
-                        if (w == null)
-                            result = "Fenster konnte nicht angelegt werden (siehe LumosGUI.log).";
-                        else
-                            WindowManager.getInstance().ShowWindow(w, DockState.Document);
+                        var wm = WindowManager.getInstance();
+                        var w = UwbDockWindow.Existing<T>() ?? new T();
+                        if (!wm.GuiWindows.Contains(w))
+                            wm.AddWindow(w);
+                        wm.ShowWindow(w, DockState.Document);
                     }
                     catch (Exception e)
                     {
@@ -152,25 +139,20 @@ namespace UwbPlugin
             }
         }
 
-        public static string ShowLiveWindow() => ShowDockWindow<UwbLiveWindow>();
-
-        private static void ShowLiveWindowMenu() => ShowDockWindow<UwbLiveWindow>();
-
-        private static void Show3DWindowMenu() => ShowDockWindow<Uwb3DWindow>();
-
         private void OpenWindow()
         {
-            if (window == null)
-            {
-                window = new UwbWindow();
-                window.Closed += (s, e) => window = null;
-                ElementHost.EnableModelessKeyboardInterop(window);
-                window.Show();
-            }
-            else
+            if (window != null)
             {
                 window.Activate();
+                return;
             }
+
+            window = new UwbWindow();
+            window.Closed += (s, e) => window = null;
+            // stays in front of the DMXControl main window
+            new WindowInteropHelper(window).Owner = WindowManager.getInstance().MainFormWindow.Handle;
+            ElementHost.EnableModelessKeyboardInterop(window);
+            window.Show();
         }
 
         #region IActionProvider
@@ -186,14 +168,12 @@ namespace UwbPlugin
             var root = new ActionItemMetadata("ActUwbMenu", PROVIDER_ID, "UWB Tracking", null, EActionItemDisplayType.MAIN_MENU, 5000, "Menu", null);
             root.AddDefaultContainers(MainForm.MAIN_MENU_CONTAINER_ID);
 
-            var open = new ActionItemMetadata("ActUwbOpen", PROVIDER_ID, "UWB Tracking Konfiguration...", null, EActionItemDisplayType.MAIN_MENU, 0, "00_Uwb", root, OpenWindow);
-            root.AddSubAction(open);
+            void Add(string id, string text, int order, Action action) =>
+                root.AddSubAction(new ActionItemMetadata(id, PROVIDER_ID, text, null, EActionItemDisplayType.MAIN_MENU, order, "00_Uwb", root, () => action()));
 
-            var live = new ActionItemMetadata("ActUwbLive", PROVIDER_ID, "UWB Live-Ansicht (andockbar)", null, EActionItemDisplayType.MAIN_MENU, 1, "00_Uwb", root, ShowLiveWindowMenu);
-            root.AddSubAction(live);
-
-            var view3d = new ActionItemMetadata("ActUwb3D", PROVIDER_ID, "UWB 3D-Ansicht (andockbar)", null, EActionItemDisplayType.MAIN_MENU, 2, "00_Uwb", root, Show3DWindowMenu);
-            root.AddSubAction(view3d);
+            Add("ActUwbOpen", "UWB Tracking Konfiguration...", 0, OpenWindow);
+            Add("ActUwbLive", "UWB Live-Ansicht (andockbar)", 1, () => ShowDockWindow<UwbLiveWindow>());
+            Add("ActUwb3D", "UWB 3D-Ansicht (andockbar)", 2, () => ShowDockWindow<Uwb3DWindow>());
 
             return Task.FromResult(new ReadOnlyCollection<ActionItemMetadata>(new[] { root }));
         }

@@ -26,8 +26,6 @@ namespace UwbPlugin.Core
         public Point3 Filtered { get; set; }
         public double RmsError { get; set; }
         public int AnchorsUsed { get; set; }
-
-
         public DateTime Timestamp { get; set; }
 
         /// <summary>Position the lights aim at: <see cref="Filtered"/> plus the live floor offset of the tag.</summary>
@@ -35,6 +33,22 @@ namespace UwbPlugin.Core
 
         /// <summary>Live change of the aim height in meters.</summary>
         public double HeightOffset { get; set; }
+
+        /// <summary>Without a newer measurement for this long, nothing is sent to the heads any more.</summary>
+        public const double LostAfterSeconds = 1.5;
+
+        /// <summary>Without a newer measurement for this long, the position is no longer shown.</summary>
+        public const double ShowForSeconds = 2.0;
+
+        public bool IsLost(DateTime now) => (now - Timestamp).TotalSeconds > LostAfterSeconds;
+
+        public bool IsVisible(DateTime now) => (now - Timestamp).TotalSeconds <= ShowForSeconds;
+
+        /// <summary>Height of the tag: measured in 3D, otherwise the configured aim height.</summary>
+        public double Height(UwbConfig cfg) => cfg.Is3D ? Filtered.Z : cfg.AimHeight;
+
+        /// <summary>The point in the room the heads of this tag point at.</summary>
+        public Point3 AimPoint(UwbConfig cfg) => new Point3(Aim.X, Aim.Y, Height(cfg) + HeightOffset);
     }
 
     /// <summary>Turns text lines from the anchor into filtered, mapped tag positions.</summary>
@@ -71,6 +85,8 @@ namespace UwbPlugin.Core
             filters.Clear();
             rates.Clear();
             AnchorLastSeen.Clear();
+            FramesParsed = 0;
+            FramesFailed = 0;
         }
 
         public void ProcessLine(string line)
@@ -91,7 +107,7 @@ namespace UwbPlugin.Core
                 return false;
 
             var meters = frame.Ranges.ToDictionary(k => k.Key, k => k.Value * cfg.UnitMeters);
-            var anchors = cfg.Anchors.Select(a => new AnchorPosition { Id = a.Id, X = a.X, Y = a.Y, Z = a.Z }).ToList();
+            var anchors = cfg.Anchors;
 
             double rateHz = 0;
             if (rates.TryGetValue(frame.TagId, out var prev) && (now - prev.last).TotalSeconds > 0.001)
@@ -103,7 +119,7 @@ namespace UwbPlugin.Core
 
             bool solved = Solver.TrySolve(meters, anchors, cfg.Is3D, cfg.TagHeight, out Point3 raw, out double rms);
             string warning = Diagnose(cfg, meters, anchors, solved, rms);
-            bool outside = solved && IsOutsideRoom(cfg, raw);
+            bool outside = solved && !cfg.Room().Contains(raw);
             if (outside)
             {
                 warning = string.Format(CultureInfo.CurrentCulture, "Tag ausserhalb des Raumbereichs ({0:0.0} / {1:0.0} m): {2}",
@@ -143,7 +159,7 @@ namespace UwbPlugin.Core
         }
 
         /// <summary>Human readable reason why a result is missing or unreliable (null = fine).</summary>
-        private static string Diagnose(UwbConfig cfg, IDictionary<int, double> meters, IList<AnchorPosition> anchors, bool solved, double rms)
+        private static string Diagnose(UwbConfig cfg, IDictionary<int, double> meters, IList<AnchorConfig> anchors, bool solved, double rms)
         {
             var known = anchors.Where(a => meters.ContainsKey(a.Id)).ToList();
             var unknownIds = meters.Keys.Where(id => anchors.All(a => a.Id != id)).OrderBy(id => id).ToList();
@@ -177,16 +193,8 @@ namespace UwbPlugin.Core
             return null;
         }
 
-        /// <summary>True when the position lies outside the room rectangle that is mapped onto the master.</summary>
-        private static bool IsOutsideRoom(UwbConfig cfg, Point3 p)
-        {
-            double xmin = Math.Min(cfg.RoomXMin, cfg.RoomXMax), xmax = Math.Max(cfg.RoomXMin, cfg.RoomXMax);
-            double ymin = Math.Min(cfg.RoomYMin, cfg.RoomYMax), ymax = Math.Max(cfg.RoomYMin, cfg.RoomYMax);
-            return p.X < xmin || p.X > xmax || p.Y < ymin || p.Y > ymax;
-        }
-
         /// <summary>Hint text when measured distances are far bigger than the anchor spacing (null = plausible).</summary>
-        private static string RangeHint(IDictionary<int, double> meters, IList<AnchorPosition> anchors)
+        private static string RangeHint(IDictionary<int, double> meters, IList<AnchorConfig> anchors)
         {
             var known = anchors.Where(a => meters.ContainsKey(a.Id)).ToList();
             if (known.Count < 2) return null;
@@ -198,14 +206,6 @@ namespace UwbPlugin.Core
             if (spacing > 0.1 && maxRange > 2.0 * spacing + 1)
                 return string.Format(CultureInfo.CurrentCulture, "Gemessene Distanzen (bis {0:0.0} m) sind viel groesser als der Abstand der Anker (max. {1:0.0} m): Stimmen Einheit, Anker-IDs und Ankerpositionen? Ist der Tag wirklich so weit weg?", maxRange, spacing);
             return null;
-        }
-
-        /// <summary>Limits a position to the room area (meters); the height is not changed.</summary>
-        public static Point3 ClampToRoom(UwbConfig cfg, Point3 p)
-        {
-            double xmin = Math.Min(cfg.RoomXMin, cfg.RoomXMax), xmax = Math.Max(cfg.RoomXMin, cfg.RoomXMax);
-            double ymin = Math.Min(cfg.RoomYMin, cfg.RoomYMax), ymax = Math.Max(cfg.RoomYMin, cfg.RoomYMax);
-            return new Point3(Math.Min(xmax, Math.Max(xmin, p.X)), Math.Min(ymax, Math.Max(ymin, p.Y)), p.Z);
         }
     }
 }

@@ -26,6 +26,8 @@
     <Reference Include="LumosProtobuf"><HintPath>$(DmxcBin)LumosProtobuf.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="LumosToolsLIB"><HintPath>$(DmxcBin)LumosToolsLIB.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="LumosControls"><HintPath>$(DmxcBin)LumosControls.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="LumosControlsWPF"><HintPath>$(DmxcBin)LumosControlsWPF.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="CommunityToolkit.Mvvm"><HintPath>$(DmxcBin)CommunityToolkit.Mvvm.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Google.Protobuf"><HintPath>$(DmxcBin)Google.Protobuf.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Grpc.Core.Api"><HintPath>$(DmxcBin)Grpc.Core.Api.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Grpc.Core"><HintPath>$(DmxcBin)Grpc.Core.dll</HintPath><Private>false</Private></Reference>

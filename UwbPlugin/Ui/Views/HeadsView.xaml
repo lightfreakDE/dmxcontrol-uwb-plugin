@@ -1,0 +1,208 @@
+<UserControl x:Class="UwbPlugin.HeadsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:UwbPlugin">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/UwbPlugin;component/Ui/UwbStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource Label}">
+                <Setter Property="Width" Value="105"/>
+            </Style>
+            <Style x:Key="Column" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                <Setter Property="Margin" Value="2,0,0,2"/>
+            </Style>
+            <Style x:Key="RefBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                <Setter Property="Margin" Value="0,0,4,4"/>
+                <Setter Property="MinWidth" Value="0"/>
+            </Style>
+            <Style x:Key="RefButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="Margin" Value="0,0,10,4"/>
+                <Setter Property="Padding" Value="6,2"/>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid Margin="8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="540" MinWidth="520"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*" MinWidth="300"/>
+        </Grid.ColumnDefinitions>
+
+        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,6,0">
+                <DockPanel Margin="0,0,0,6" LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource SectionHeader}" Text="Movingheads"/>
+                    <Button DockPanel.Dock="Right" Content="Entfernen" Command="{Binding RemoveCommand}" Margin="0"/>
+                    <Button DockPanel.Dock="Right" Content="Lampe hinzufügen" Command="{Binding AddCommand}"/>
+                </DockPanel>
+                <DataGrid Style="{StaticResource UwbGrid}" MinHeight="90" MaxHeight="170" Margin="0,0,0,10"
+                          ItemsSource="{Binding Heads}" SelectedItem="{Binding Selected}">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Aktiv" Width="60">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox Style="{StaticResource CellCheck}" IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Folgt Tag" Binding="{Binding TagId}" Width="85" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTemplateColumn Header="Ausgabe" Width="80">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox Style="{StaticResource CellCheck}" IsChecked="{Binding DriveMaster, UpdateSourceTrigger=PropertyChanged}"
+                                              ToolTip="Berechnete Winkel in den Position-Master dieser Lampe schreiben"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <StackPanel IsEnabled="{Binding HasSelection}">
+                    <GroupBox Header="Position der Lampen-Achse [m]">
+                        <WrapPanel>
+                            <TextBlock Style="{StaticResource Label}" Text="X"/>
+                            <TextBox Width="65" Text="{Binding Selected.X, Converter={StaticResource Number}}"/>
+                            <TextBlock Style="{StaticResource Label}" Text="Y"/>
+                            <TextBox Width="65" Text="{Binding Selected.Y, Converter={StaticResource Number}}"/>
+                            <TextBlock Style="{StaticResource Label}" Text="Z (Höhe)"/>
+                            <TextBox Width="65" Text="{Binding Selected.Z, Converter={StaticResource Number}}"/>
+                            <CheckBox Content="Stehend (sonst hängend)" IsChecked="{Binding Selected.Standing}"/>
+                        </WrapPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Verbindung zu DMXControl">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,4">
+                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource FieldLabel}" Text="Gerät"/>
+                                <Button DockPanel.Dock="Right" Content="&#x21BB;" Margin="6,0,0,0" ToolTip="Geräte und Master neu laden" Command="{Binding ReloadListsCommand}"/>
+                                <ComboBox SelectedValuePath="Id" DisplayMemberPath="Name" ItemsSource="{Binding DeviceList}"
+                                          SelectedValue="{Binding Selected.DeviceId, UpdateSourceTrigger=PropertyChanged}" DropDownOpened="List_Opened"
+                                          ToolTip="Liefert den Pan/Tilt-Bereich und die aktuelle Stellung (Ist-Strahl, Einlernen)"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,0,0,4">
+                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource FieldLabel}" Text="Position-Master"/>
+                                <ComboBox SelectedValuePath="Id" DisplayMemberPath="Name" ItemsSource="{Binding MasterList}"
+                                          SelectedValue="{Binding Selected.MasterId, UpdateSourceTrigger=PropertyChanged}" DropDownOpened="List_Opened"
+                                          ToolTip="Normalerweise automatisch angelegt. Min/Max eigener Master (Anzeigename beginnt mit UWB) stellt das Plugin ein, fremde Master werden nur gelesen."/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="113,0,0,6" Text="{Binding HeadStatus}"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Bereich in Grad"/>
+                                <TextBlock Style="{StaticResource Label}" Text="Pan"/>
+                                <TextBox Width="55" Margin="0,0,4,0" Text="{Binding Selected.PanMin, Converter={StaticResource Number}}"/>
+                                <TextBlock Style="{StaticResource Label}" Text="bis" Margin="0,0,4,0"/>
+                                <TextBox Width="55" Text="{Binding Selected.PanMax, Converter={StaticResource Number}}"/>
+                                <TextBlock Style="{StaticResource Label}" Text="Tilt"/>
+                                <TextBox Width="55" Margin="0,0,4,0" Text="{Binding Selected.TiltMin, Converter={StaticResource Number}}"/>
+                                <TextBlock Style="{StaticResource Label}" Text="bis" Margin="0,0,4,0"/>
+                                <TextBox Width="55" Margin="0" Text="{Binding Selected.TiltMax, Converter={StaticResource Number}}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Ausrichtung einlernen">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
+                                       Text="Lampe im Programmer nacheinander auf zwei bekannte Punkte richten. Je Punkt X/Y/Z eintragen (oder von einem Tag übernehmen, den du an die beleuchtete Stelle hältst) und die Pan/Tilt-Werte eintragen (oder vom Gerät übernehmen)."/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="55"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Column="1" Style="{StaticResource Column}" Text="X [m]"/>
+                                <TextBlock Grid.Column="2" Style="{StaticResource Column}" Text="Y [m]"/>
+                                <TextBlock Grid.Column="3" Style="{StaticResource Column}" Text="Z [m]"/>
+                                <TextBlock Grid.Column="5" Style="{StaticResource Column}" Text="Pan [°]"/>
+                                <TextBlock Grid.Column="6" Style="{StaticResource Column}" Text="Tilt [°]"/>
+
+                                <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="Punkt 1" Margin="0,0,0,4"/>
+                                <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1X, Converter={StaticResource Number}}"/>
+                                <TextBox Grid.Row="1" Grid.Column="2" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1Y, Converter={StaticResource Number}}"/>
+                                <TextBox Grid.Row="1" Grid.Column="3" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1Z, Converter={StaticResource Number}}"/>
+                                <Button Grid.Row="1" Grid.Column="4" Style="{StaticResource RefButton}" Content="vom Tag" ToolTip="Position vom Tag übernehmen"
+                                        Command="{Binding TagPositionCommand}" CommandParameter="1"/>
+                                <TextBox Grid.Row="1" Grid.Column="5" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1Pan, Converter={StaticResource Number}}"/>
+                                <TextBox Grid.Row="1" Grid.Column="6" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1Tilt, Converter={StaticResource Number}}"/>
+                                <Button Grid.Row="1" Grid.Column="7" Style="{StaticResource RefButton}" Margin="0,0,0,4" Content="vom Gerät" ToolTip="Aktuelles Pan/Tilt des zugeordneten Geräts übernehmen"
+                                        Command="{Binding DevicePositionCommand}" CommandParameter="1"/>
+
+                                <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="Punkt 2" Margin="0,0,0,4"/>
+                                <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2X, Converter={StaticResource Number}}"/>
+                                <TextBox Grid.Row="2" Grid.Column="2" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2Y, Converter={StaticResource Number}}"/>
+                                <TextBox Grid.Row="2" Grid.Column="3" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2Z, Converter={StaticResource Number}}"/>
+                                <Button Grid.Row="2" Grid.Column="4" Style="{StaticResource RefButton}" Content="vom Tag" ToolTip="Position vom Tag übernehmen"
+                                        Command="{Binding TagPositionCommand}" CommandParameter="2"/>
+                                <TextBox Grid.Row="2" Grid.Column="5" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2Pan, Converter={StaticResource Number}}"/>
+                                <TextBox Grid.Row="2" Grid.Column="6" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2Tilt, Converter={StaticResource Number}}"/>
+                                <Button Grid.Row="2" Grid.Column="7" Style="{StaticResource RefButton}" Margin="0,0,0,4" Content="vom Gerät" ToolTip="Aktuelles Pan/Tilt des zugeordneten Geräts übernehmen"
+                                        Command="{Binding DevicePositionCommand}" CommandParameter="2"/>
+                            </Grid>
+                            <DockPanel Margin="0,4,0,6">
+                                <Button DockPanel.Dock="Left" Content="Einlernen (aus beiden Punkten)" FontWeight="Bold" Margin="0,0,10,0" Command="{Binding CalibrateCommand}"/>
+                                <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Text="{Binding CalibrationResult}"/>
+                            </DockPanel>
+                            <Expander Header="Ergebnis (von Hand korrigierbar)">
+                                <WrapPanel Margin="0,6,0,0">
+                                    <TextBlock Style="{StaticResource Label}" Text="Pan-Richtung"/>
+                                    <TextBox Width="40" Text="{Binding Selected.PanSign}" ToolTip="1 oder -1"/>
+                                    <TextBlock Style="{StaticResource Label}" Text="Tilt-Richtung"/>
+                                    <TextBox Width="40" Text="{Binding Selected.TiltSign}" ToolTip="1 oder -1"/>
+                                    <TextBlock Style="{StaticResource Label}" Text="Pan-Null"/>
+                                    <TextBox Width="60" Text="{Binding Selected.PanZero, Converter={StaticResource Number}}"/>
+                                    <TextBlock Style="{StaticResource Label}" Text="Tilt-Offset"/>
+                                    <TextBox Width="60" Margin="0" Text="{Binding Selected.TiltOffset, Converter={StaticResource Number}}"/>
+                                </WrapPanel>
+                            </Expander>
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+
+                <GroupBox Header="Ausgabe an DMXControl (alle Lampen)">
+                    <StackPanel>
+                        <CheckBox Content="Berechnete Winkel an die Lampen-Master senden" IsChecked="{Binding SendToMasters}" Margin="0,0,0,6"/>
+                        <DockPanel Margin="0,0,0,6" LastChildFill="False">
+                            <CheckBox DockPanel.Dock="Left" Content="Position-Master pro Lampe automatisch anlegen" IsChecked="{Binding AutoCreateHeadMasters}"/>
+                            <Button DockPanel.Dock="Right" Content="Master anlegen / abgleichen" Margin="0" Command="{Binding EnsureMastersCommand}"
+                                    ToolTip="Legt für jede Lampe mit Ausgabe den Master an (falls er fehlt) und stellt Min/Max auf den Pan/Tilt-Bereich der Lampe"/>
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Style="{StaticResource Label}" Text="Zielhöhe (2D) [m]"/>
+                            <TextBox Width="60" Text="{Binding AimHeight, Converter={StaticResource Number}}"
+                                     ToolTip="Höhe, auf die die Lampen zielen, solange nur X/Y gemessen wird (z. B. Brusthöhe)"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="Das Plugin schreibt die Winkel in den Master 'UWB &lt;Lampenname&gt;'. Wende diesen Master in DMXControl auf die Lampe an; darüber aktivierst und deaktivierst du das Tracking."/>
+                    </StackPanel>
+                </GroupBox>
+            </StackPanel>
+        </ScrollViewer>
+
+        <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="Transparent"/>
+
+        <DockPanel Grid.Column="2">
+            <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,6">
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource SectionHeader}" Text="3D-Ansicht"/>
+                <Button DockPanel.Dock="Right" Content="In DMXControl andocken" Margin="0" Command="{Binding DockCommand}"
+                        ToolTip="Öffnet die 3D-Ansicht als andockbares DMXControl-Fenster"/>
+            </DockPanel>
+            <local:Uwb3DControl/>
+        </DockPanel>
+    </Grid>
+</UserControl>

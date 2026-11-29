@@ -12,7 +12,7 @@
                       Content="Unkalibriert (nur Gradzahl)" Checked="Option_Changed" Unchecked="Option_Changed"
                       ToolTip="Zeigt gestrichelt, wohin die Lampe mit denselben Pan/Tilt-Gradzahlen zeigen würde, wenn sie nicht eingelernt wäre: Pan 0 = Richtung +X, Pan dreht gegen den Uhrzeigersinn, Tilt 0 = senkrecht nach unten (hängend) bzw. oben (stehend)."/>
             <StackPanel x:Name="Legend" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,6,0,0" IsHitTestVisible="False"/>
-            <TextBlock x:Name="HelpText" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,8,6" FontSize="10" IsHitTestVisible="False"
+            <TextBlock x:Name="HelpText" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="8,0,8,6" TextAlignment="Right" TextWrapping="Wrap" FontSize="10" IsHitTestVisible="False"
                        Foreground="{DynamicResource LBrush.Foreground.Normal02}"
                        Text="Links ziehen: drehen · Rechts ziehen: Neigung/Zoom · Mausrad: Zoom · Doppelklick: Ansicht zurücksetzen"/>
         </Grid>

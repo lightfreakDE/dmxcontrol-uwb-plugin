@@ -1,50 +1,19 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Xml.Serialization;
 
 namespace UwbPlugin.Core
 {
-    public class AnchorConfig : INotifyPropertyChanged
+    public class AnchorConfig
     {
-        private string liveDistance = "-";
-        private bool isMissing;
-
         public int Id { get; set; }
 
         /// <summary>Position in meters.</summary>
         public double X { get; set; }
         public double Y { get; set; }
         public double Z { get; set; } = 2.5;
-
-        /// <summary>Latest measured distance to the tag (display only, not saved).</summary>
-        [XmlIgnore]
-        public string LiveDistance
-        {
-            get => liveDistance;
-            set
-            {
-                if (liveDistance == value) return;
-                liveDistance = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LiveDistance)));
-            }
-        }
-
-        /// <summary>true while the anchor delivers no ranges (display only, not saved).</summary>
-        [XmlIgnore]
-        public bool IsMissing
-        {
-            get => isMissing;
-            set
-            {
-                if (isMissing == value) return;
-                isMissing = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsMissing)));
-            }
-        }
-
-        public event PropertyChangedEventHandler PropertyChanged;
     }
 
     public class TagConfig
@@ -111,6 +80,24 @@ namespace UwbPlugin.Core
         public double OffsetRangeHeight { get; set; } = 1.0;
         public double OffsetRangeSmoothing { get; set; } = 1.0;
         public List<TagConfig> Tags { get; set; } = new List<TagConfig>();
+
+        /// <summary>Largest live offset (plus and minus) for one of the values.</summary>
+        public double OffsetLimit(EOffsetValue which) =>
+            which == EOffsetValue.Height ? OffsetRangeHeight
+            : which == EOffsetValue.Smoothing ? OffsetRangeSmoothing
+            : OffsetRangeFloor;
+
+        /// <summary>The area the performers move in.</summary>
+        public FloorRect Room() => new FloorRect(RoomXMin, RoomXMax, RoomYMin, RoomYMax);
+
+        /// <summary>The room, extended so that all anchors and heads are inside (for the views).</summary>
+        public FloorRect SceneArea()
+        {
+            var area = Room();
+            foreach (var a in Anchors.ToList()) area = area.Include(a.X, a.Y);
+            foreach (var h in Heads.ToList()) area = area.Include(h.X, h.Y);
+            return area;
+        }
 
         public static string DefaultPath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DMXControl-UWB", "uwb-config.xml");

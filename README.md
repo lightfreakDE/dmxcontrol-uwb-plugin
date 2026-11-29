@@ -26,12 +26,12 @@ Ob ein Gerät Anker oder Tag ist, wird weiterhin mit der Software von Makerfab f
 **Bedienung in DMXControl**
 
 - Konfigurationsfenster im Stil des gewählten Themes (hell/dunkel).
-- Live-Ansicht (2D) und 3D-Ansicht als andockbare Fenster.
+- Live-Ansicht (2D, mit Meterraster, Lampen und Zielpunkten) und 3D-Ansicht als andockbare Fenster.
 - Offsets pro Tag (seitlich X/Y, Höhe, Nachlaufzeit) über ein Makro, das sich auf einen Executor legen lässt.
 
 ## Stand
 
-Ortung, Konfigurationsfenster und andockbare Live-Ansicht laufen in einem Debug-Build von DMXControl mit echter Hardware.
+Ortung, Konfigurationsfenster und andockbare Live-Ansicht liefen in einem Debug-Build von DMXControl mit echter Hardware. Danach wurde das Plugin umgebaut (Oberfläche, Anbindung an Master und Makros); der umgebaute Stand ist gebaut, getestet und außerhalb von DMXControl dargestellt worden, aber **noch nicht in einem laufenden DMXControl geprüft**.
 
 Noch **nicht bestätigt**:
 
@@ -40,7 +40,7 @@ Noch **nicht bestätigt**:
 - 3D-Berechnung mit echter Hardware.
 - Betrieb in einem installierten (nicht selbst gebauten) DMXControl.
 
-Offener Punkt: Die Executor-Fader des Offset-Makros können beim Ziehen ruckeln. Eine Ursache im Plugin ist behoben; ob das genügt oder ob die Executor-Anzeige von DMXControl selbst beteiligt ist, ist noch zu klären.
+Offener Punkt: Die Executor-Fader des Offset-Makros ruckelten beim Ziehen. Die Werte werden jetzt über die Ereignisse der Makros gelesen statt abgefragt; ob die Fader damit ruhig laufen, ist in DMXControl zu prüfen.
 
 ## Voraussetzungen
 
@@ -82,14 +82,14 @@ DMXControl speichert den Aktiv-Status von GUI-Plugins erst beim vollständigen B
 
 ### 1. Verbinden
 
-Im Konfigurationsfenster den COM-Port wählen und **Start** drücken. Ohne Hardware: "Simulation (ohne Hardware)" einschalten. "DTR setzen" wird bei Boards mit nativem USB benötigt. Mit "Autostart" beginnt das Tracking beim Start von DMXControl. **Speichern** sichert die Konfiguration.
+Im Konfigurationsfenster oben den COM-Port wählen und **Start** drücken. Ohne Hardware: "Simulation" einschalten. **Speichern** sichert die Konfiguration (das geschieht auch beim Schließen des Fensters).
 
-Beim Verbinden sendet das Plugin `AT+SETRPT=1`, damit der Anker Messwerte ausgibt (änderbar im Tab **Rohdaten**).
+Im Tab **Einstellungen** unter "Verbindung" liegen Baudrate, Startbefehl, "DTR setzen" (für Boards mit nativem USB) und "Autostart" (Tracking beim Start von DMXControl). Beim Verbinden sendet das Plugin `AT+SETRPT=1`, damit der Anker Messwerte ausgibt.
 
 ### 2. Einrichtung
 
 - **Anker:** ID wie in der Makerfab-Software, Position in Metern, Z = Montagehöhe. Die Spalte "Messung" zeigt die aktuelle Distanz.
-- **Tags:** ID und "Aktiv". Position, Aktualisierungsrate, Rechenfehler und Hinweise stehen in derselben Tabelle.
+- **Tags:** ID und "Aktiv". Position, Aktualisierungsrate, Rechenfehler und Status (Hinweise oder aktive Offsets) stehen in derselben Tabelle.
 - **Raumbereich:** der Bereich, in dem sich die Darsteller bewegen.
 - **Tag-Höhe:** Höhe des Tags über dem Boden (für die 2D-Berechnung).
 
@@ -101,7 +101,7 @@ Im Tab **Lampen (3D)**:
 
 1. Lampe anlegen: Name, Position der Lampen-Achse, Tag, "Stehend" falls sie nicht hängt. Die **Zielhöhe** gibt an, auf welche Höhe die Lampen im 2D-Betrieb zielen (z. B. Brusthöhe).
 2. Optional das **Gerät in DMXControl** zuordnen. Daraus liest das Plugin den Pan/Tilt-Bereich und die aktuelle Stellung. Sonst die Bereiche in Grad von Hand eintragen.
-3. **Einlernen:** Die Lampe im Programmer nacheinander auf zwei bekannte Punkte richten und jeweils X/Y/Z sowie die angezeigten Pan/Tilt-Werte eintragen. "Tag-Position übernehmen" füllt X/Y/Z aus dem Standort des Tags, der dafür an die beleuchtete Stelle gehalten wird. Danach **Einlernen (aus beiden Punkten)** drücken.
+3. **Einlernen:** Die Lampe im Programmer nacheinander auf zwei bekannte Punkte richten und je Punkt X/Y/Z sowie Pan/Tilt eintragen. "vom Tag" übernimmt X/Y/Z aus dem Standort des Tags, der dafür an die beleuchtete Stelle gehalten wird; "vom Gerät" übernimmt die aktuellen Pan/Tilt-Werte des zugeordneten Geräts. Danach **Einlernen (aus beiden Punkten)** drücken.
 4. **Master anlegen / abgleichen** drücken und den Master `UWB <Lampenname>` in DMXControl auf die Lampe anwenden. Darüber wird das Tracking aktiviert und deaktiviert.
 
 Gesendet wird, wenn "Berechnete Winkel an die Lampen-Master senden" gesetzt ist und bei der Lampe "Ausgabe" aktiv ist. Intern heißt der Master weiterhin "PositionMaster n", `UWB <Lampenname>` ist sein Anzeigename. Min/Max stellt das Plugin nur bei eigenen Mastern ein; von Hand zugewiesene fremde Master behalten ihren Wertebereich.
@@ -148,27 +148,39 @@ dotnet run
 
 | Datei | Inhalt |
 |---|---|
+| `Geometry.cs` | Punkt und Raumrechteck |
 | `RangeParser.cs` | Auswertung der `AT+RANGE`-Zeilen |
 | `Solver.cs` | Trilateration |
 | `TagFilter.cs` | Ruhebereich, Ausreißer, weiche Nachführung |
-| `UwbTracker.cs` | Zustand je Tag, Diagnose, Raumbereich |
+| `UwbTracker.cs` | Zustand je Tag und Diagnose |
+| `TagMotion.cs` | Ausgabestufe: Nachlauf, Offsets, Raumbereich |
 | `Aiming.cs` | Lampenmodell, Zielwinkel, Einlernen |
 | `MasterRange.cs` | Umrechnung von Grad in Master-Werte |
 | `TagOffset.cs` | Offsets je Tag |
 | `UwbConfig.cs` | Konfiguration |
-| `Sources.cs` | serielle Quelle und Simulation |
+| `LineSource.cs`, `SerialLineSource.cs`, `SimulatorLineSource.cs` | Datenquellen |
 
-`UwbPlugin` – Anbindung an DMXControl
+`UwbPlugin` – Plugin (`UwbGuiPlugin.cs`: Plugin und Menü, `UwbService.cs`: Tracking und Ausgabeschleife)
+
+`UwbPlugin/Dmxc` – Anbindung an DMXControl
 
 | Datei | Inhalt |
 |---|---|
-| `UwbGuiPlugin.cs` | Plugin und Menü |
-| `GuiPluginConfigHelper.cs` | Aktiv-Status des Plugins |
-| `UwbService.cs` | Tracking und Ausgabeschleife |
 | `HeadMasterOutput.cs` | Position-Master je Lampe |
 | `TagOffsetMacros.cs` | Offset-Makros |
-| `UwbWindow.xaml` | Konfigurationsfenster |
-| `UwbLiveControl.xaml`, `Uwb3DControl.xaml` | 2D- und 3D-Ansicht |
-| `UwbLiveWindow.cs`, `Uwb3DWindow.cs` | andockbare Fenster |
+| `DevicePositions.cs` | Geräte und ihre aktuelle Pan/Tilt-Stellung |
+| `DmxcTools.cs` | gemeinsame Hilfen für Master und Fassaden |
+| `GuiPluginConfigHelper.cs` | Aktiv-Status des Plugins |
+
+`UwbPlugin/Ui` – Oberfläche (WPF, MVVM)
+
+| Ordner / Datei | Inhalt |
+|---|---|
+| `UwbWindow.xaml` | Konfigurationsfenster mit Verbindungsleiste |
+| `Views` | die vier Tabs |
+| `ViewModels` | Logik der Tabs (`BasePropertyNotification` aus DMXControl, Befehle aus CommunityToolkit.Mvvm) |
+| `Controls` | 2D- und 3D-Ansicht |
+| `DockWindows.cs` | andockbare Fenster |
+| `UwbStyles.xaml`, `UiTools.cs`, `Dialogs.cs` | Stile auf Basis des DMXControl-Themes, Farben, Zahleneingabe, Rückfragen |
 
 `UwbPlugin.Tests` – Tests des Rechenkerns (Konsolenprogramm)

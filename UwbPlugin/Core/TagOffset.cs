@@ -42,9 +42,6 @@ namespace UwbPlugin.Core
         private readonly object sync = new object();
         private readonly Dictionary<int, TagOffset> offsets = new Dictionary<int, TagOffset>();
 
-        /// <summary>A value of this tag changed.</summary>
-        public event Action<int> Changed;
-
         public TagOffset Get(int tagId)
         {
             lock (sync)
@@ -62,7 +59,7 @@ namespace UwbPlugin.Core
             {
                 offsets.TryGetValue(tagId, out var o);
                 if (Math.Abs(Read(o, which) - v) < MIN_CHANGE)
-                    return; // no event: avoids ping pong when the value is fed back to the executor fader
+                    return; // nothing worth moving for
                 switch (which)
                 {
                     case EOffsetValue.X: o.X = v; break;
@@ -72,14 +69,12 @@ namespace UwbPlugin.Core
                 }
                 offsets[tagId] = o;
             }
-            Changed?.Invoke(tagId);
         }
 
         public void Reset(int tagId)
         {
             lock (sync)
                 offsets.Remove(tagId);
-            Changed?.Invoke(tagId);
         }
 
         /// <summary>Fader position 0..1 to offset: the middle is zero, the ends are minus and plus the limit.</summary>

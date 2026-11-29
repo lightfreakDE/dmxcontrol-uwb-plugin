@@ -1,0 +1,128 @@
+<UserControl x:Class="UwbPlugin.SetupView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:UwbPlugin">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/UwbPlugin;component/Ui/UwbStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- silent anchor: red and bold -->
+            <Style x:Key="AnchorCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                        <Setter Property="Foreground" Value="{DynamicResource Uwb.Error}"/>
+                        <Setter Property="FontWeight" Value="Bold"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="StatusCell" TargetType="TextBlock" BasedOn="{StaticResource Cell}">
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="ToolTip" Value="{Binding Status}"/>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid Margin="8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="6*" MinWidth="590"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="5*" MinWidth="330"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Left: anchors (with live distances) and tags -->
+        <Grid Grid.Column="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*" MinHeight="160"/>
+            </Grid.RowDefinitions>
+
+            <DockPanel Grid.Row="0" Margin="0,0,0,14">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource SectionHeader}" Text="1. Anker"/>
+                    <Button DockPanel.Dock="Right" Content="Entfernen" Command="{Binding RemoveAnchorCommand}" Margin="0"/>
+                    <Button DockPanel.Dock="Right" Content="Anker hinzufügen" Command="{Binding AddAnchorCommand}"/>
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Hint}" Margin="0,4,0,0"
+                           Text="ID wie in der Makerfab-Software, Position in Metern, Z = Montagehöhe. 'Messung' ist die aktuelle Distanz zum gewählten Tag."/>
+                <DataGrid Style="{StaticResource UwbGrid}" MaxHeight="260" ItemsSource="{Binding Anchors}" SelectedItem="{Binding SelectedAnchor}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="60" ElementStyle="{StaticResource AnchorCell}"/>
+                        <DataGridTextColumn Header="X [m]" Binding="{Binding X, Converter={StaticResource Number}}" Width="90" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Y [m]" Binding="{Binding Y, Converter={StaticResource Number}}" Width="90" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Z [m]" Binding="{Binding Z, Converter={StaticResource Number}}" Width="90" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Messung [m]" Binding="{Binding LiveDistance, Mode=OneWay}" IsReadOnly="True" Width="*" ElementStyle="{StaticResource AnchorCell}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+
+            <DockPanel Grid.Row="1">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6" LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource SectionHeader}" Text="2. Tags"/>
+                    <Button DockPanel.Dock="Right" Content="Entfernen" Command="{Binding RemoveTagCommand}" Margin="0"/>
+                    <Button DockPanel.Dock="Right" Content="Tag hinzufügen" Command="{Binding AddTagCommand}"/>
+                    <Button DockPanel.Dock="Right" Content="Offsets zurücksetzen" Command="{Binding ResetOffsetsCommand}"
+                            ToolTip="Setzt die Offsets des markierten Tags zurück, ohne Markierung die aller Tags"/>
+                </DockPanel>
+                <DataGrid Style="{StaticResource UwbGrid}" ItemsSource="{Binding Tags}" SelectedItem="{Binding SelectedTag}">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Tag" Binding="{Binding TagId}" Width="50" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTemplateColumn Header="Aktiv" Width="56">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox Style="{StaticResource CellCheck}" IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Offset-Makro" Width="105">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox Style="{StaticResource CellCheck}" IsChecked="{Binding OffsetMacroEnabled, UpdateSourceTrigger=PropertyChanged}"
+                                              ToolTip="Legt ein Makro für Executoren an, mit dem sich der Zielpunkt live verschieben lässt"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="X [m]" Binding="{Binding LiveX, Mode=OneWay}" IsReadOnly="True" Width="58" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Y [m]" Binding="{Binding LiveY, Mode=OneWay}" IsReadOnly="True" Width="58" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Hz" Binding="{Binding LiveRate, Mode=OneWay}" IsReadOnly="True" Width="48" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Fehler [cm]" Binding="{Binding LiveError, Mode=OneWay}" IsReadOnly="True" Width="90" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" IsReadOnly="True" Width="*" MinWidth="100" ElementStyle="{StaticResource StatusCell}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+        </Grid>
+
+        <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Center" VerticalAlignment="Stretch" Background="Transparent"/>
+
+        <!-- Right: live view and the area settings that are tuned while watching -->
+        <DockPanel Grid.Column="2">
+            <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,6">
+                <TextBlock DockPanel.Dock="Left" Style="{StaticResource SectionHeader}" Text="3. Ortung (live)"/>
+                <Button DockPanel.Dock="Right" Content="In DMXControl andocken" Margin="0" Command="{Binding DockCommand}"
+                        ToolTip="Öffnet die Live-Ansicht als andockbares DMXControl-Fenster"/>
+            </DockPanel>
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,4" Text="Raumbereich (m), in dem sich die Darsteller bewegen:"/>
+                <WrapPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Style="{StaticResource Label}" Text="X"/>
+                        <TextBox Width="55" Margin="0,0,4,0" Text="{Binding RoomXMin, Converter={StaticResource Number}}"/>
+                        <TextBlock Style="{StaticResource Label}" Text="bis" Margin="0,0,4,0"/>
+                        <TextBox Width="55" Text="{Binding RoomXMax, Converter={StaticResource Number}}"/>
+                        <TextBlock Style="{StaticResource Label}" Text="Y"/>
+                        <TextBox Width="55" Margin="0,0,4,0" Text="{Binding RoomYMin, Converter={StaticResource Number}}"/>
+                        <TextBlock Style="{StaticResource Label}" Text="bis" Margin="0,0,4,0"/>
+                        <TextBox Width="55" Text="{Binding RoomYMax, Converter={StaticResource Number}}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Style="{StaticResource Label}" Text="Tag-Höhe"/>
+                        <TextBox Width="55" Margin="0" Text="{Binding TagHeight, Converter={StaticResource Number}}"
+                                 ToolTip="Höhe des Tags über dem Boden in Metern (2D-Berechnung)"/>
+                    </StackPanel>
+                </WrapPanel>
+            </StackPanel>
+            <local:UwbLiveControl/>
+        </DockPanel>
+    </Grid>
+</UserControl>
