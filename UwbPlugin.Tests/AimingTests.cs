@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UwbPlugin.Core;
 
 namespace UwbPlugin.Tests
@@ -24,7 +25,7 @@ namespace UwbPlugin.Tests
         public static void Run(Action<bool, string> check)
         {
             RoundTrip(check);
-            Calibration(check);
+            TwoPoints(check);
             Limits(check);
             ConfigRoundTrip(check);
             AnchorSeen(check);
@@ -32,6 +33,8 @@ namespace UwbPlugin.Tests
             Offsets(check);
             Motion(check);
             DeviceOffsets(check);
+            MultiPoint(check);
+            ZoomFollowsDistance(check);
         }
 
         private static void RoundTrip(Action<bool, string> check)
@@ -56,7 +59,7 @@ namespace UwbPlugin.Tests
             check(ok && reached > 1000, "aiming: beam direction hits the target for all mounts and signs (" + reached + " targets)");
         }
 
-        private static void Calibration(Action<bool, string> check)
+        private static void TwoPoints(Action<bool, string> check)
         {
             bool ok = true;
             double worst = 0;
@@ -78,12 +81,16 @@ namespace UwbPlugin.Tests
                         {
                             X = truth.X, Y = truth.Y, Z = truth.Z, Standing = standing,
                             PanMin = -270, PanMax = 270, TiltMin = -135, TiltMax = 135,
-                            Ref1X = r1.X, Ref1Y = r1.Y, Ref1Z = r1.Z, Ref1Pan = a1.Pan, Ref1Tilt = a1.Tilt,
-                            Ref2X = r2.X, Ref2Y = r2.Y, Ref2Z = r2.Z, Ref2Pan = a2.Pan, Ref2Tilt = a2.Tilt
+                            Points = new List<CalibrationPoint>
+                            {
+                                new CalibrationPoint { X = r1.X, Y = r1.Y, Z = r1.Z, Pan = a1.Pan, Tilt = a1.Tilt },
+                                new CalibrationPoint { X = r2.X, Y = r2.Y, Z = r2.Z, Pan = a2.Pan, Tilt = a2.Tilt }
+                            }
                         };
-                        var cal = Aiming.CalibrateTwoPoints(h, out double err);
+                        var fit = Calibration.Fit(h);
+                        var cal = fit.Head;
                         combos++;
-                        ok &= err < 1e-4;
+                        ok &= fit.Ok && fit.Max < 1e-3;
 
                         var rnd = new Random(3);
                         for (int i = 0; i < 100; i++)
@@ -102,11 +109,11 @@ namespace UwbPlugin.Tests
         {
             var cfg = UwbConfig.CreateDefault();
             cfg.AimHeight = 1.7;
-            cfg.Heads.Add(new HeadConfig { Name = "Kopf A", DeviceId = "dev-1", X = 1.5, Y = 2.5, Z = 6, Standing = true, PanSign = -1, TiltSign = -1, PanZero = 33.5, TiltOffset = 90, TagId = 2, Ref2Pan = 12.5 });
+            cfg.Heads.Add(new HeadConfig { Name = "Kopf A", DeviceId = "dev-1", X = 1.5, Y = 2.5, Z = 6, Standing = true, PanSign = -1, TiltSign = -1, PanZero = 33.5, TiltOffset = 90, TagId = 2, Points = new List<CalibrationPoint> { new CalibrationPoint { Pan = 12.5 } }, PanScale = 1.07, MountTiltX = 1.5 });
             var copy = cfg.Clone();
             var h = copy.Heads.Count == 1 ? copy.Heads[0] : null;
             check(h != null && h.Name == "Kopf A" && h.DeviceId == "dev-1" && h.Standing && h.PanSign == -1 && h.TiltSign == -1
-                  && h.PanZero == 33.5 && h.TiltOffset == 90 && h.TagId == 2 && h.Ref2Pan == 12.5 && copy.AimHeight == 1.7,
+                  && h.PanZero == 33.5 && h.TiltOffset == 90 && h.TagId == 2 && h.Points.Count == 1 && h.Points[0].Pan == 12.5 && h.PanScale == 1.07 && h.MountTiltX == 1.5 && copy.AimHeight == 1.7,
                   "config: moving heads survive save/load (xml round trip)");
         }
 
@@ -134,6 +141,130 @@ namespace UwbPlugin.Tests
             store.Reset(1);
             var r = store.Get(1);
             check(r.X == 0 && r.Y == 0 && r.Z == 0 && r.Smoothing == 0, "offsets: reset restores the configured values");
+        }
+
+        private static void ZoomFollowsDistance(Action<bool, string> check)
+        {
+            var head = new HeadConfig { SpotDiameter = 1.5, ZoomMin = 11, ZoomMax = 25 };
+
+            double near = SpotZoom.BeamAngle(4, 1.5), mid = SpotZoom.BeamAngle(8, 1.5), far = SpotZoom.BeamAngle(16, 1.5);
+            check(near > mid && mid > far && Math.Abs(SpotZoom.BeamAngle(10, 1.5) - 8.58) < 0.01,
+                  "zoom: the farther the target, the narrower the beam (a 1.5 m spot at 10 m is 8.6 deg)");
+
+            check(Math.Abs(SpotZoom.SpotDiameter(10, SpotZoom.BeamAngle(10, 1.5)) - 1.5) < 1e-9, "zoom: beam angle and spot size convert back and forth");
+
+            double inRange = SpotZoom.Zoom(head, 4, out bool limited1);                  // 21.2 deg: fits
+            double tooNarrow = SpotZoom.Zoom(head, 20, out bool limited2);               // 4.3 deg: the narrowest zoom is 11
+            double tooWide = SpotZoom.Zoom(head, 2, out bool limited3);                  // 40 deg: the widest zoom is 25
+            check(!limited1 && Math.Abs(inRange - 21.2) < 0.1 && limited2 && tooNarrow == 11 && limited3 && tooWide == 25,
+                  "zoom: the angle stays inside the zoom range of the lamp and says when it is limited");
+
+            MasterRange.ToFader(inRange, 11, 25, out double fader);
+            MasterRange.ToFader(11, 11, 25, out double narrowest);
+            MasterRange.ToFader(25, 11, 25, out double widest);
+            check(Math.Abs(fader - (inRange - 11) / 14) < 1e-9 && narrowest == 0 && widest == 1, "zoom: the master fader maps the beam angle onto the zoom range");
+
+            check(SpotZoom.BeamAngle(0, 1.5) < 180 && !double.IsNaN(SpotZoom.BeamAngle(0, 1.5)), "zoom: a target right at the lamp gives a usable angle");
+        }
+
+        /// <summary>A head with wrong ranges (scales) and a crooked mount, pointed at several places.</summary>
+        private static HeadConfig CrookedHead() => new HeadConfig
+        {
+            X = 6, Y = 24, Z = 9, PanSign = -1, TiltSign = 1, PanZero = 25, TiltOffset = 8,
+            PanScale = 1.0, TiltScale = 1.18, MountTiltX = 1.8, MountTiltY = -1.2,
+            PanMin = -270, PanMax = 270, TiltMin = -110, TiltMax = 110
+        };
+
+        private static List<CalibrationPoint> PointsFor(HeadConfig truth, Random rnd, int count, double noiseDegrees)
+        {
+            // spread over the room: near and far, to the left and right of the head
+            var targets = new[]
+            {
+                new Point3(6, 18, 1.5), new Point3(6, 4, 1.5), new Point3(14, 10, 1.5), new Point3(-1, 12, 1.5), new Point3(12, 20, 1.5),
+                new Point3(2, 8, 1.5), new Point3(10, 14, 1.5)
+            };
+            var list = new List<CalibrationPoint>();
+            for (int i = 0; i < count; i++)
+            {
+                var a = Aiming.Aim(truth, targets[i]);
+                list.Add(new CalibrationPoint
+                {
+                    X = targets[i].X, Y = targets[i].Y, Z = targets[i].Z,
+                    Pan = a.Pan + (rnd.NextDouble() - 0.5) * 2 * noiseDegrees,
+                    Tilt = a.Tilt + (rnd.NextDouble() - 0.5) * 2 * noiseDegrees
+                });
+            }
+            return list;
+        }
+
+        private static double WorstMiss(HeadConfig truth, HeadConfig learned, Random rnd)
+        {
+            double worst = 0;
+            for (int i = 0; i < 200; i++)
+            {
+                var target = new Point3(rnd.NextDouble() * 14 - 2, rnd.NextDouble() * 20 + 2, 1.5);
+                var a = Aiming.Aim(learned, target);
+                if (a.Ok) worst = Math.Max(worst, Aiming.Residual(truth, target, a.Pan, a.Tilt));
+            }
+            return worst;
+        }
+
+        private static void MultiPoint(Action<bool, string> check)
+        {
+            var truth = CrookedHead();
+            var rnd = new Random(5);
+            var blank = new HeadConfig { X = truth.X, Y = truth.Y, Z = truth.Z, PanMin = -270, PanMax = 270, TiltMin = -110, TiltMax = 110 };
+
+            // exact measurements: the scales and the lean are recovered and the head points right everywhere
+            blank.Points = PointsFor(truth, rnd, 6, 0);
+            var exact = Calibration.Fit(blank);
+            double miss = WorstMiss(truth, exact.Head, rnd);
+            check(exact.Ok && exact.ScalesFitted && Math.Abs(exact.Head.TiltScale - 1.18) < 0.01 && exact.MountFitted && miss < 0.1,
+                  "calibration: 6 points recover the tilt scale and the lean of the mount (tilt scale " + exact.Head.TiltScale.ToString("0.000")
+                  + ", worst miss " + miss.ToString("0.00") + " deg)");
+
+            // measurements that are off by up to 0.3 degrees: still clearly better than without the extra parameters
+            blank.Points = PointsFor(truth, rnd, 7, 0.3);
+            var noisy = Calibration.Fit(blank);
+            double noisyMiss = WorstMiss(truth, noisy.Head, rnd);
+            var onlyTwo = new HeadConfig { X = truth.X, Y = truth.Y, Z = truth.Z, PanMin = -270, PanMax = 270, TiltMin = -110, TiltMax = 110 };
+            onlyTwo.Points = blank.Points.GetRange(0, 2);
+            double twoMiss = WorstMiss(truth, Calibration.Fit(onlyTwo).Head, rnd);
+            check(noisy.Ok && noisyMiss < 1.0 && noisyMiss < twoMiss, "calibration: with measurement errors 7 points beat 2 points (" + noisyMiss.ToString("0.0") + " against " + twoMiss.ToString("0.0") + " deg)");
+
+            // two points never learn scales; they stay at 1 and the hint says what is missing
+            var two = Calibration.Fit(onlyTwo);
+            check(two.Ok && !two.ScalesFitted && !two.MountFitted && two.Head.TiltScale == 1 && two.Head.MountTiltX == 0 && two.Rms >= 0, "calibration: two points learn only signs and zero directions");
+            // three points on a ring around the head (the same tilt) with errors: the fit is poor, and the hint says what is missing
+            var ring = new HeadConfig { X = truth.X, Y = truth.Y, Z = truth.Z, PanMin = -270, PanMax = 270, TiltMin = -110, TiltMax = 110 };
+            ring.Points = new List<CalibrationPoint>();
+            foreach (double azimuth in new[] { 200.0, 270.0, 340.0 })
+            {
+                var target = new Point3(truth.X + 8 * Math.Cos(azimuth * Math.PI / 180), truth.Y + 8 * Math.Sin(azimuth * Math.PI / 180), 1.5);
+                var a = Aiming.Aim(truth, target);
+                ring.Points.Add(new CalibrationPoint { X = target.X, Y = target.Y, Z = target.Z, Pan = a.Pan + (rnd.NextDouble() - 0.5) * 4, Tilt = a.Tilt + (rnd.NextDouble() - 0.5) * 4 });
+            }
+            var weak = Calibration.Fit(ring);
+            check(weak.Ok && !weak.MountFitted && weak.Hint.Contains("Tilt-Faktor"), "calibration: the hint names what a better fit still needs (rms " + weak.Rms.ToString("0.00") + ", scales " + weak.ScalesFitted + ", hint [" + weak.Hint + "])");
+
+            // a head without any error keeps its scales at 1 (no overfitting)
+            var perfect = new HeadConfig { X = truth.X, Y = truth.Y, Z = truth.Z, PanSign = 1, TiltSign = 1, PanZero = 30, TiltOffset = 0, PanMin = -270, PanMax = 270, TiltMin = -110, TiltMax = 110 };
+            var perfectHead = new HeadConfig { X = truth.X, Y = truth.Y, Z = truth.Z, PanMin = -270, PanMax = 270, TiltMin = -110, TiltMax = 110 };
+            perfectHead.Points = PointsFor(perfect, rnd, 6, 0.05);
+            var keep = Calibration.Fit(perfectHead);
+            check(keep.Ok && !keep.ScalesFitted && !keep.MountFitted && keep.Head.PanScale == 1 && keep.Head.TiltScale == 1 && keep.Rms < 0.2, "calibration: a head without scale or lean error keeps scales 1 and a straight mount");
+
+            // files of the first version: the two fixed points become entries of the list and are no longer written
+            var legacy = new UwbConfig();
+            legacy.Heads.Add(new HeadConfig { Name = "alt", Ref1X = 1, Ref1Pan = 10, Ref2Y = 2, Ref2Tilt = 20 });
+            foreach (var h in legacy.Heads) h.MigrateLegacyPoints();
+            string xml;
+            using (var ms = new System.IO.MemoryStream())
+            {
+                new System.Xml.Serialization.XmlSerializer(typeof(UwbConfig)).Serialize(ms, legacy);
+                xml = System.Text.Encoding.UTF8.GetString(ms.ToArray());
+            }
+            check(legacy.Heads[0].Points.Count == 2 && legacy.Heads[0].Points[1].Tilt == 20 && !xml.Contains("Ref1X"), "config: old reference points are migrated and no longer written");
         }
 
         /// <summary>DMXControl adds the "Offset Pan/Tilt" of a device to the pan/tilt value and applies the range to the sum.</summary>
@@ -171,10 +302,15 @@ namespace UwbPlugin.Tests
             var known = new HeadConfig
             {
                 X = truth.X, Y = truth.Y, Z = truth.Z, OffsetPan = offsetPan, OffsetTilt = offsetTilt,
-                Ref1X = r1.X, Ref1Y = r1.Y, Ref1Z = r1.Z, Ref1Pan = a1.Pan, Ref1Tilt = a1.Tilt,
-                Ref2X = r2.X, Ref2Y = r2.Y, Ref2Z = r2.Z, Ref2Pan = a2.Pan, Ref2Tilt = a2.Tilt
+                Points = new List<CalibrationPoint>
+                {
+                    new CalibrationPoint { X = r1.X, Y = r1.Y, Z = r1.Z, Pan = a1.Pan, Tilt = a1.Tilt },
+                    new CalibrationPoint { X = r2.X, Y = r2.Y, Z = r2.Z, Pan = a2.Pan, Tilt = a2.Tilt }
+                }
             };
-            var cal = Aiming.CalibrateTwoPoints(known, out double err);
+            var fit = Calibration.Fit(known);
+            var cal = fit.Head;
+            double err = fit.Max;
             double worst = 0;
             for (int i = 0; i < 100; i++)
             {

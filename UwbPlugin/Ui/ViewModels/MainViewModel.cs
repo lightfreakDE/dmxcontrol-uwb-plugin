@@ -53,6 +53,7 @@ namespace UwbPlugin
             svc.Tracker.LineReceived += Log.Receive;
             svc.StatusChanged += Service_StatusChanged;
             svc.HeadOutput.MastersChanged += HeadOutput_MastersChanged;
+            svc.ZoomOutput.MastersChanged += HeadOutput_MastersChanged;
             timer.Tick += Timer_Tick;
             timer.Start();
         }
@@ -86,6 +87,7 @@ namespace UwbPlugin
             svc.Tracker.LineReceived -= Log.Receive;
             svc.StatusChanged -= Service_StatusChanged;
             svc.HeadOutput.MastersChanged -= HeadOutput_MastersChanged;
+            svc.ZoomOutput.MastersChanged -= HeadOutput_MastersChanged;
             Commit();
             svc.Apply();
             svc.Save();

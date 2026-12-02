@@ -109,7 +109,12 @@ namespace UwbPlugin.Core
             {
                 if (File.Exists(path))
                     using (var fs = File.OpenRead(path))
-                        return (UwbConfig)new XmlSerializer(typeof(UwbConfig)).Deserialize(fs);
+                    {
+                        var config = (UwbConfig)new XmlSerializer(typeof(UwbConfig)).Deserialize(fs);
+                        foreach (var head in config.Heads)
+                            head.MigrateLegacyPoints(); // files of the first version knew two fixed points
+                        return config;
+                    }
             }
             catch
             {

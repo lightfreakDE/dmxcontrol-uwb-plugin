@@ -11,17 +11,6 @@
             <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource Label}">
                 <Setter Property="Width" Value="105"/>
             </Style>
-            <Style x:Key="Column" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
-                <Setter Property="Margin" Value="2,0,0,2"/>
-            </Style>
-            <Style x:Key="RefBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                <Setter Property="Margin" Value="0,0,4,4"/>
-                <Setter Property="MinWidth" Value="0"/>
-            </Style>
-            <Style x:Key="RefButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                <Setter Property="Margin" Value="0,0,10,4"/>
-                <Setter Property="Padding" Value="6,2"/>
-            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -114,59 +103,76 @@
                         </StackPanel>
                     </GroupBox>
 
+                    <GroupBox Header="Zoom nach Entfernung">
+                        <StackPanel>
+                            <CheckBox Content="Zoom der Lampe folgt der Entfernung zum Ziel" IsChecked="{Binding Selected.ZoomEnabled}" Margin="0,0,0,6"
+                                      ToolTip="Je weiter das Ziel entfernt ist, desto enger wird der Zoom, damit der Lichtfleck gleich groß bleibt"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4" IsEnabled="{Binding Selected.ZoomEnabled}">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Lichtfleck [m]"/>
+                                <TextBox Width="55" Text="{Binding Selected.SpotDiameter, Converter={StaticResource Number}}"
+                                         ToolTip="Gewünschter Durchmesser des Lichtflecks am Ziel in Metern"/>
+                                <TextBlock Style="{StaticResource Label}" Text="Zoomwinkel"/>
+                                <TextBox Width="55" Margin="0,0,4,0" Text="{Binding Selected.ZoomMin, Converter={StaticResource Number}}"
+                                         ToolTip="Engster Zoom der Lampe in Grad (wird vom Gerät übernommen)"/>
+                                <TextBlock Style="{StaticResource Label}" Text="bis" Margin="0,0,4,0"/>
+                                <TextBox Width="55" Margin="0,0,4,0" Text="{Binding Selected.ZoomMax, Converter={StaticResource Number}}"
+                                         ToolTip="Weitester Zoom der Lampe in Grad (wird vom Gerät übernommen)"/>
+                                <TextBlock Style="{StaticResource Label}" Text="°" Margin="0"/>
+                            </StackPanel>
+                            <DockPanel Margin="0,0,0,4" IsEnabled="{Binding Selected.ZoomEnabled}">
+                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource FieldLabel}" Text="Parameter-Master"/>
+                                <ComboBox SelectedValuePath="Id" DisplayMemberPath="Name" ItemsSource="{Binding ZoomMasterList}"
+                                          SelectedValue="{Binding Selected.ZoomMasterId, UpdateSourceTrigger=PropertyChanged}" DropDownOpened="List_Opened"
+                                          ToolTip="Normalerweise automatisch angelegt. Min/Max eigener Master (Anzeigename beginnt mit UWB Zoom) stellt das Plugin ein."/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}" Margin="113,0,0,6" Text="{Binding ZoomStatus}"/>
+                            <TextBlock Style="{StaticResource Hint}"
+                                       Text="Das Plugin schreibt den Zoomwinkel in den Parameter-Master 'UWB Zoom &lt;Lampenname&gt;'. Wende diesen Master in DMXControl auf den Zoom der Lampe an. Mit der Entfernung ändert sich der Zoom zwischen den Grenzen der Lampe; ist der Lichtfleck dort nicht mehr zu halten, bleibt der Zoom am Anschlag."/>
+                        </StackPanel>
+                    </GroupBox>
+
                     <GroupBox Header="Ausrichtung einlernen">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,8"
-                                       Text="Lampe im Programmer nacheinander auf zwei bekannte Punkte richten. Je Punkt X/Y/Z eintragen (oder von einem Tag übernehmen, den du an die beleuchtete Stelle hältst) und die Pan/Tilt-Werte eintragen (oder vom Gerät übernehmen)."/>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="55"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-
-                                <TextBlock Grid.Column="1" Style="{StaticResource Column}" Text="X [m]"/>
-                                <TextBlock Grid.Column="2" Style="{StaticResource Column}" Text="Y [m]"/>
-                                <TextBlock Grid.Column="3" Style="{StaticResource Column}" Text="Z [m]"/>
-                                <TextBlock Grid.Column="5" Style="{StaticResource Column}" Text="Pan [°]"/>
-                                <TextBlock Grid.Column="6" Style="{StaticResource Column}" Text="Tilt [°]"/>
-
-                                <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="Punkt 1" Margin="0,0,0,4"/>
-                                <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1X, Converter={StaticResource Number}}"/>
-                                <TextBox Grid.Row="1" Grid.Column="2" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1Y, Converter={StaticResource Number}}"/>
-                                <TextBox Grid.Row="1" Grid.Column="3" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1Z, Converter={StaticResource Number}}"/>
-                                <Button Grid.Row="1" Grid.Column="4" Style="{StaticResource RefButton}" Content="vom Tag" ToolTip="Position vom Tag übernehmen"
-                                        Command="{Binding TagPositionCommand}" CommandParameter="1"/>
-                                <TextBox Grid.Row="1" Grid.Column="5" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1Pan, Converter={StaticResource Number}}"/>
-                                <TextBox Grid.Row="1" Grid.Column="6" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref1Tilt, Converter={StaticResource Number}}"/>
-                                <Button Grid.Row="1" Grid.Column="7" Style="{StaticResource RefButton}" Margin="0,0,0,4" Content="vom Gerät" ToolTip="Aktuelles Pan/Tilt des zugeordneten Geräts übernehmen"
-                                        Command="{Binding DevicePositionCommand}" CommandParameter="1"/>
-
-                                <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="Punkt 2" Margin="0,0,0,4"/>
-                                <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2X, Converter={StaticResource Number}}"/>
-                                <TextBox Grid.Row="2" Grid.Column="2" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2Y, Converter={StaticResource Number}}"/>
-                                <TextBox Grid.Row="2" Grid.Column="3" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2Z, Converter={StaticResource Number}}"/>
-                                <Button Grid.Row="2" Grid.Column="4" Style="{StaticResource RefButton}" Content="vom Tag" ToolTip="Position vom Tag übernehmen"
-                                        Command="{Binding TagPositionCommand}" CommandParameter="2"/>
-                                <TextBox Grid.Row="2" Grid.Column="5" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2Pan, Converter={StaticResource Number}}"/>
-                                <TextBox Grid.Row="2" Grid.Column="6" Style="{StaticResource RefBox}" Text="{Binding Selected.Ref2Tilt, Converter={StaticResource Number}}"/>
-                                <Button Grid.Row="2" Grid.Column="7" Style="{StaticResource RefButton}" Margin="0,0,0,4" Content="vom Gerät" ToolTip="Aktuelles Pan/Tilt des zugeordneten Geräts übernehmen"
-                                        Command="{Binding DevicePositionCommand}" CommandParameter="2"/>
-                            </Grid>
-                            <DockPanel Margin="0,4,0,6">
-                                <Button DockPanel.Dock="Left" Content="Einlernen (aus beiden Punkten)" FontWeight="Bold" Margin="0,0,10,0" Command="{Binding CalibrateCommand}"/>
+                                       Text="Leuchte die Lampe im Programmer auf eine Stelle, an der der Tag liegt (in der Höhe der Zielhöhe), und drücke 'Punkt aufnehmen': Das übernimmt die Position vom Tag und Pan/Tilt vom Gerät. Mindestens 2 Punkte, besser 5 oder mehr, weit verteilt: nah und fern, links und rechts. Ab 4 Punkten lernt das Plugin die Winkelfaktoren, ab 5 die Neigung der Aufhängung."/>
+                            <DataGrid Style="{StaticResource UwbGrid}" MinHeight="90" MaxHeight="230" Margin="0,0,0,6"
+                                      ItemsSource="{Binding Selected.Points}" SelectedItem="{Binding SelectedPoint}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="#" Binding="{Binding Number, Mode=OneWay}" IsReadOnly="True" Width="38" ElementStyle="{StaticResource Cell}"/>
+                                    <DataGridTextColumn Header="X [m]" Binding="{Binding X, Converter={StaticResource Number}}" Width="66" ElementStyle="{StaticResource Cell}"/>
+                                    <DataGridTextColumn Header="Y [m]" Binding="{Binding Y, Converter={StaticResource Number}}" Width="66" ElementStyle="{StaticResource Cell}"/>
+                                    <DataGridTextColumn Header="Z [m]" Binding="{Binding Z, Converter={StaticResource Number}}" Width="62" ElementStyle="{StaticResource Cell}"/>
+                                    <DataGridTextColumn Header="Pan [°]" Binding="{Binding Pan, Converter={StaticResource Number}}" Width="72" ElementStyle="{StaticResource Cell}"/>
+                                    <DataGridTextColumn Header="Tilt [°]" Binding="{Binding Tilt, Converter={StaticResource Number}}" Width="72" ElementStyle="{StaticResource Cell}"/>
+                                    <DataGridTextColumn Header="Fehler [°]" Binding="{Binding Error, Mode=OneWay}" IsReadOnly="True" Width="*" MinWidth="70" ElementStyle="{StaticResource Cell}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <WrapPanel Margin="0,0,0,2">
+                                <Button Content="Punkt aufnehmen" FontWeight="Bold" Command="{Binding AddPointCommand}" Margin="0,0,6,6"
+                                        ToolTip="Neuer Punkt: Position vom Tag, Pan/Tilt vom zugeordneten Gerät"/>
+                                <Button Content="Leerer Punkt" Command="{Binding AddEmptyPointCommand}" Margin="0,0,6,6"/>
+                                <Button Content="Entfernen" Command="{Binding RemovePointCommand}" Margin="0,0,16,6"/>
+                                <Button Content="Position vom Tag" Command="{Binding TagPositionCommand}" Margin="0,0,6,6"
+                                        ToolTip="Position vom Tag in den markierten Punkt übernehmen"/>
+                                <Button Content="Pan/Tilt vom Gerät" Command="{Binding DevicePositionCommand}" Margin="0,0,0,6"
+                                        ToolTip="Aktuelles Pan/Tilt des zugeordneten Geräts in den markierten Punkt übernehmen"/>
+                            </WrapPanel>
+                            <DockPanel Margin="0,2,0,4">
+                                <Button DockPanel.Dock="Left" Content="Einlernen" FontWeight="Bold" Margin="0,0,10,0" Command="{Binding CalibrateCommand}"
+                                        ToolTip="Lernt aus allen Punkten Richtungen, Nullpunkt und, wenn die Punkte reichen, Winkelfaktoren und Neigung"/>
                                 <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Text="{Binding CalibrationResult}"/>
                             </DockPanel>
+                            <TextBlock Margin="0,0,0,6" Text="{Binding CalibrationHint}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                        <Style.Triggers>
+                                            <Trigger Property="Text" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <Expander Header="Ergebnis (von Hand korrigierbar)">
                                 <WrapPanel Margin="0,6,0,0">
                                     <TextBlock Style="{StaticResource Label}" Text="Pan-Richtung"/>
@@ -174,9 +180,21 @@
                                     <TextBlock Style="{StaticResource Label}" Text="Tilt-Richtung"/>
                                     <TextBox Width="40" Text="{Binding Selected.TiltSign}" ToolTip="1 oder -1"/>
                                     <TextBlock Style="{StaticResource Label}" Text="Pan-Null"/>
-                                    <TextBox Width="60" Text="{Binding Selected.PanZero, Converter={StaticResource Number}}"/>
+                                    <TextBox Width="62" Text="{Binding Selected.PanZero, Converter={StaticResource Number}}"/>
                                     <TextBlock Style="{StaticResource Label}" Text="Tilt-Offset"/>
-                                    <TextBox Width="60" Margin="0" Text="{Binding Selected.TiltOffset, Converter={StaticResource Number}}"/>
+                                    <TextBox Width="62" Text="{Binding Selected.TiltOffset, Converter={StaticResource Number}}"/>
+                                    <TextBlock Style="{StaticResource Label}" Text="Faktor Pan"/>
+                                    <TextBox Width="62" Text="{Binding Selected.PanScale, Converter={StaticResource Number}}"
+                                             ToolTip="Wirkliche Grad pro Grad des Wertes: 1 = der Bereich der Gerätebeschreibung stimmt"/>
+                                    <TextBlock Style="{StaticResource Label}" Text="Faktor Tilt"/>
+                                    <TextBox Width="62" Text="{Binding Selected.TiltScale, Converter={StaticResource Number}}"
+                                             ToolTip="Wirkliche Grad pro Grad des Wertes: 1 = der Bereich der Gerätebeschreibung stimmt"/>
+                                    <TextBlock Style="{StaticResource Label}" Text="Neigung zu +X"/>
+                                    <TextBox Width="62" Text="{Binding Selected.MountTiltX, Converter={StaticResource Number}}"
+                                             ToolTip="Um wie viele Grad die Pan-Achse der Lampe (die Aufhängung) zur +X-Achse geneigt ist"/>
+                                    <TextBlock Style="{StaticResource Label}" Text="Neigung zu +Y"/>
+                                    <TextBox Width="62" Margin="0" Text="{Binding Selected.MountTiltY, Converter={StaticResource Number}}"
+                                             ToolTip="Um wie viele Grad die Pan-Achse der Lampe (die Aufhängung) zur +Y-Achse geneigt ist"/>
                                 </WrapPanel>
                             </Expander>
                         </StackPanel>

@@ -4,14 +4,32 @@ using System.Linq;
 
 namespace UwbPlugin.Core
 {
+    /// <summary>One position the head was manually pointed at, with the pan/tilt it showed there (for the calibration).</summary>
+    public class CalibrationPoint
+    {
+        /// <summary>Position of the lit point in meters (the place of the tag).</summary>
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double Z { get; set; }
+
+        /// <summary>Pan/tilt of the head at that moment, as DMXControl shows them (without the device offset).</summary>
+        public double Pan { get; set; }
+        public double Tilt { get; set; }
+
+        public CalibrationPoint Copy() => (CalibrationPoint)MemberwiseClone();
+    }
+
     /// <summary>
     /// A moving head in the room: position, mounting and the mapping between DMX pan/tilt angles (degrees,
     /// as shown by DMXControl) and the real beam direction.
     ///
-    /// Model: pan turns around the vertical axis, tilt swings the beam away from the vertical.
-    ///   azimuth  = PanZero + PanSign * pan                 (degrees, 0 = +X axis, counter-clockwise seen from above)
-    ///   theta    = TiltSign * (tilt - TiltOffset)          (degrees away from straight down / up)
-    /// A hanging head has theta = 0 pointing to the floor, a standing head to the ceiling.
+    /// Model: pan turns around the pan axis, tilt swings the beam away from it. With phi = pan + OffsetPan and
+    /// tau = tilt + OffsetTilt (the real angles of the device):
+    ///   azimuth  = PanZero + PanSign * PanScale * phi                 (degrees, 0 = +X axis, counter-clockwise seen from above)
+    ///   theta    = TiltSign * TiltScale * (tau - TiltOffset)          (degrees away from straight down / up)
+    /// A hanging head has theta = 0 pointing to the floor, a standing head to the ceiling. The scales correct a
+    /// range that differs from the one the device description names; the mount tilt turns the pan axis away from
+    /// the vertical (a head that hangs slightly crooked).
     /// </summary>
     public class HeadConfig
     {
@@ -65,6 +83,14 @@ namespace UwbPlugin.Core
         public double PanZero { get; set; }
         public double TiltOffset { get; set; }
 
+        /// <summary>Real degrees per degree of the value: 1 = the range of the device description is right.</summary>
+        public double PanScale { get; set; } = 1;
+        public double TiltScale { get; set; } = 1;
+
+        /// <summary>The pan axis leans by these degrees towards +X and +Y (a head that hangs crooked).</summary>
+        public double MountTiltX { get; set; }
+        public double MountTiltY { get; set; }
+
         /// <summary>
         /// Range of the device in degrees. It applies to the real angle (the value DMXControl shows plus the offset
         /// below), so the values the head is driven with can reach from PanMin - OffsetPan to PanMax - OffsetPan.
@@ -81,7 +107,34 @@ namespace UwbPlugin.Core
         public double OffsetPan { get; set; }
         public double OffsetTilt { get; set; }
 
-        // two reference points the head was manually pointed at (for the calibration)
+        /// <summary>The points the head was pointed at for the calibration (replaced as a whole, never changed in place).</summary>
+        public List<CalibrationPoint> Points { get; set; } = new List<CalibrationPoint>();
+
+        /// <summary>Zoom follows the distance: the lamp is zoomed so that the light spot keeps its size.</summary>
+        public bool ZoomEnabled { get; set; }
+
+        /// <summary>Wanted diameter of the light spot at the aim point in meters.</summary>
+        public double SpotDiameter { get; set; } = 1.5;
+
+        /// <summary>The zoom range of the device in degrees of the beam angle (taken from the device when one is linked).</summary>
+        public double ZoomMin { get; set; } = 11;
+        public double ZoomMax { get; set; } = 25;
+
+        /// <summary>ParameterMaster that receives the zoom (created automatically if empty).</summary>
+        private string zoomMasterId = string.Empty;
+
+        public string ZoomMasterId
+        {
+            get => zoomMasterId;
+            set
+            {
+                if (value != null) zoomMasterId = value; // a ComboBox writes null while its list is replaced
+            }
+        }
+
+        public string OwnedZoomMasterId { get; set; } = string.Empty;
+
+        // The first version had exactly two fixed reference points. They are still read from old files, but no longer written.
         public double Ref1X { get; set; }
         public double Ref1Y { get; set; }
         public double Ref1Z { get; set; }
@@ -92,6 +145,33 @@ namespace UwbPlugin.Core
         public double Ref2Z { get; set; }
         public double Ref2Pan { get; set; }
         public double Ref2Tilt { get; set; }
+
+        public bool ShouldSerializeRef1X() => false;
+        public bool ShouldSerializeRef1Y() => false;
+        public bool ShouldSerializeRef1Z() => false;
+        public bool ShouldSerializeRef1Pan() => false;
+        public bool ShouldSerializeRef1Tilt() => false;
+        public bool ShouldSerializeRef2X() => false;
+        public bool ShouldSerializeRef2Y() => false;
+        public bool ShouldSerializeRef2Z() => false;
+        public bool ShouldSerializeRef2Pan() => false;
+        public bool ShouldSerializeRef2Tilt() => false;
+
+        /// <summary>Turns the two fixed reference points of old files into entries of <see cref="Points"/>.</summary>
+        public void MigrateLegacyPoints()
+        {
+            if (Points.Count > 0)
+                return;
+
+            bool any1 = Ref1X != 0 || Ref1Y != 0 || Ref1Z != 0 || Ref1Pan != 0 || Ref1Tilt != 0;
+            bool any2 = Ref2X != 0 || Ref2Y != 0 || Ref2Z != 0 || Ref2Pan != 0 || Ref2Tilt != 0;
+            var list = new List<CalibrationPoint>();
+            if (any1) list.Add(new CalibrationPoint { X = Ref1X, Y = Ref1Y, Z = Ref1Z, Pan = Ref1Pan, Tilt = Ref1Tilt });
+            if (any2) list.Add(new CalibrationPoint { X = Ref2X, Y = Ref2Y, Z = Ref2Z, Pan = Ref2Pan, Tilt = Ref2Tilt });
+            Points = list;
+            Ref1X = Ref1Y = Ref1Z = Ref1Pan = Ref1Tilt = 0;
+            Ref2X = Ref2Y = Ref2Z = Ref2Pan = Ref2Tilt = 0;
+        }
 
         public HeadConfig Copy() => (HeadConfig)MemberwiseClone();
     }
@@ -111,10 +191,11 @@ namespace UwbPlugin.Core
         /// <summary>Unit direction of the beam for the given pan/tilt values (as DMXControl shows them, without the device offset).</summary>
         public static Point3 Direction(HeadConfig h, double pan, double tilt)
         {
-            double az = (h.PanZero + h.PanSign * (pan + h.OffsetPan)) * Rad;
-            double th = h.TiltSign * (tilt + h.OffsetTilt - h.TiltOffset) * Rad;
+            double az = (h.PanZero + h.PanSign * h.PanScale * (pan + h.OffsetPan)) * Rad;
+            double th = h.TiltSign * h.TiltScale * (tilt + h.OffsetTilt - h.TiltOffset) * Rad;
             double vertical = Math.Cos(th) * (h.Standing ? 1 : -1);
-            return new Point3(Math.Sin(th) * Math.Cos(az), Math.Sin(th) * Math.Sin(az), vertical);
+            var local = new Point3(Math.Sin(th) * Math.Cos(az), Math.Sin(th) * Math.Sin(az), vertical);
+            return MountToWorld(h, local);
         }
 
         /// <summary>
@@ -125,31 +206,36 @@ namespace UwbPlugin.Core
         public static AimResult Aim(HeadConfig h, Point3 target, double? previousPan = null)
         {
             double dx = target.X - h.X, dy = target.Y - h.Y, dz = target.Z - h.Z;
-            double horizontal = Math.Sqrt(dx * dx + dy * dy);
-            if (horizontal < 1e-6 && Math.Abs(dz) < 1e-6)
+            if (Math.Sqrt(dx * dx + dy * dy) < 1e-6 && Math.Abs(dz) < 1e-6)
                 return new AimResult { Reason = "Ziel liegt in der Lampe" };
 
-            double azimuth = Math.Atan2(dy, dx) / Rad;
-            double theta0 = Math.Atan2(horizontal, h.Standing ? dz : -dz) / Rad; // 0..180
+            // direction as seen from the head: undo the lean of the mount
+            var local = WorldToMount(h, new Point3(dx, dy, dz));
+            double horizontal = Math.Sqrt(local.X * local.X + local.Y * local.Y);
+            double azimuth = Math.Atan2(local.Y, local.X) / Rad;
+            double theta0 = Math.Atan2(horizontal, h.Standing ? local.Z : -local.Z) / Rad; // 0..180
 
             AimResult best = default(AimResult);
             double bestScore = double.MaxValue;
             string reason = "Ziel liegt ausserhalb des Pan/Tilt-Bereichs";
 
+            // one turn of the beam (360 degrees) is 360 / scale degrees of the pan value
+            double turn = 360.0 / Math.Max(h.PanScale, 1e-6);
+
             // the same direction is reached by (azimuth, +theta) and (azimuth + 180, -theta)
             foreach (var branch in new[] { Tuple.Create(azimuth, theta0), Tuple.Create(azimuth + 180.0, -theta0) })
             {
                 // real angles of the device (with offset); the values to drive it with are these minus the offset
-                double tilt = h.TiltOffset + h.TiltSign * branch.Item2;
+                double tilt = h.TiltOffset + h.TiltSign * branch.Item2 / Math.Max(h.TiltScale, 1e-6);
                 if (tilt < h.TiltMin - 1e-9 || tilt > h.TiltMax + 1e-9)
                     continue;
 
-                double panBase = h.PanSign * (branch.Item1 - h.PanZero);
-                // all equivalent pan angles (multiples of 360 degrees) inside the range
-                double start = Math.Ceiling((h.PanMin - panBase) / 360.0 - 1e-9);
-                for (double k = start; panBase + 360.0 * k <= h.PanMax + 1e-9; k++)
+                double panBase = h.PanSign * (branch.Item1 - h.PanZero) / Math.Max(h.PanScale, 1e-6);
+                // all equivalent pan angles (whole turns) inside the range
+                double start = Math.Ceiling((h.PanMin - panBase) / turn - 1e-9);
+                for (double k = start; panBase + turn * k <= h.PanMax + 1e-9; k++)
                 {
-                    double pan = panBase + 360.0 * k;
+                    double pan = panBase + turn * k;
                     double reference = previousPan.HasValue ? previousPan.Value + h.OffsetPan : (h.PanMin + h.PanMax) / 2.0;
                     double score = Math.Abs(pan - reference);
                     if (score < bestScore)
@@ -168,6 +254,7 @@ namespace UwbPlugin.Core
         /// <summary>
         /// Teaches the head's zero direction with one reference point, for the given signs: the head was pointed at
         /// <paramref name="reference"/> and showed <paramref name="pan"/> / <paramref name="tilt"/> (degrees).
+        /// The other parameters of the head (scales, mount tilt) are kept.
         /// </summary>
         public static HeadConfig CalibrateOnePoint(HeadConfig h, Point3 reference, double pan, double tilt, int panSign, int tiltSign)
         {
@@ -175,40 +262,15 @@ namespace UwbPlugin.Core
             c.PanSign = panSign;
             c.TiltSign = tiltSign;
 
-            double dx = reference.X - h.X, dy = reference.Y - h.Y, dz = reference.Z - h.Z;
-            double horizontal = Math.Sqrt(dx * dx + dy * dy);
-            double azimuth = Math.Atan2(dy, dx) / Rad;
-            double theta = Math.Atan2(horizontal, h.Standing ? dz : -dz) / Rad;
+            var local = WorldToMount(h, new Point3(reference.X - h.X, reference.Y - h.Y, reference.Z - h.Z));
+            double horizontal = Math.Sqrt(local.X * local.X + local.Y * local.Y);
+            double azimuth = Math.Atan2(local.Y, local.X) / Rad;
+            double theta = Math.Atan2(horizontal, h.Standing ? local.Z : -local.Z) / Rad;
 
             // the head turned to the shown values plus its device offset
-            c.PanZero = Normalize(azimuth - panSign * (pan + h.OffsetPan));
-            c.TiltOffset = tilt + h.OffsetTilt - tiltSign * theta;
+            c.PanZero = Normalize(azimuth - panSign * h.PanScale * (pan + h.OffsetPan));
+            c.TiltOffset = tilt + h.OffsetTilt - tiltSign * theta / Math.Max(h.TiltScale, 1e-6);
             return c;
-        }
-
-        /// <summary>
-        /// Teaches signs and zero directions from two reference points: tries all sign combinations and keeps
-        /// the one whose prediction for the second point is closest to what the head really showed.
-        /// </summary>
-        public static HeadConfig CalibrateTwoPoints(HeadConfig h, out double errorDegrees)
-        {
-            var p1 = new Point3(h.Ref1X, h.Ref1Y, h.Ref1Z);
-            var p2 = new Point3(h.Ref2X, h.Ref2Y, h.Ref2Z);
-
-            HeadConfig best = null;
-            errorDegrees = double.MaxValue;
-            foreach (int ps in new[] { 1, -1 })
-                foreach (int ts in new[] { 1, -1 })
-                {
-                    var c = CalibrateOnePoint(h, p1, h.Ref1Pan, h.Ref1Tilt, ps, ts);
-                    double err = Residual(c, p2, h.Ref2Pan, h.Ref2Tilt);
-                    if (err < errorDegrees)
-                    {
-                        errorDegrees = err;
-                        best = c;
-                    }
-                }
-            return best;
         }
 
         /// <summary>Angular difference in degrees between the beam of the given pan/tilt and the direction to a point.</summary>
@@ -222,7 +284,36 @@ namespace UwbPlugin.Core
             return Math.Acos(Math.Max(-1, Math.Min(1, dot))) / Rad;
         }
 
-        private static double Normalize(double deg)
+        #region Mount tilt
+
+        // The pan axis of the head is the z axis of its own frame. It is turned by Ry(tiltX) and then Rx(-tiltY): leaning
+        // towards +X and +Y. world = Rx(-tiltY) * Ry(tiltX) * local.
+
+        private static Point3 MountToWorld(HeadConfig h, Point3 v)
+        {
+            if (h.MountTiltX == 0 && h.MountTiltY == 0)
+                return v;
+            v = RotateY(v, h.MountTiltX * Rad);
+            return RotateX(v, -h.MountTiltY * Rad);
+        }
+
+        private static Point3 WorldToMount(HeadConfig h, Point3 v)
+        {
+            if (h.MountTiltX == 0 && h.MountTiltY == 0)
+                return v;
+            v = RotateX(v, h.MountTiltY * Rad);
+            return RotateY(v, -h.MountTiltX * Rad);
+        }
+
+        private static Point3 RotateX(Point3 v, double a) =>
+            new Point3(v.X, v.Y * Math.Cos(a) - v.Z * Math.Sin(a), v.Y * Math.Sin(a) + v.Z * Math.Cos(a));
+
+        private static Point3 RotateY(Point3 v, double a) =>
+            new Point3(v.X * Math.Cos(a) + v.Z * Math.Sin(a), v.Y, -v.X * Math.Sin(a) + v.Z * Math.Cos(a));
+
+        #endregion
+
+        internal static double Normalize(double deg)
         {
             deg %= 360.0;
             if (deg > 180) deg -= 360;

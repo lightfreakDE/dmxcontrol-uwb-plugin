@@ -115,10 +115,31 @@ namespace UwbPlugin
 
                 head.OffsetPan = await ReadNumberAsync(prop, PARA_OFFSET_PAN, head.OffsetPan).ConfigureAwait(false);
                 head.OffsetTilt = await ReadNumberAsync(prop, PARA_OFFSET_TILT, head.OffsetTilt).ConfigureAwait(false);
+
+                // the zoom is the beam angle in degrees; its range is the one of the device description
+                var zoom = dev.GUIProperties.FirstOrDefault(p => p.PropertyType == EPropertyType.Zoom)?.TypeDescriptor();
+                double? zoomLo = ToNumber(zoom?.LowerBound?.FromPropertyValue()), zoomHi = ToNumber(zoom?.UpperBound?.FromPropertyValue());
+                if (zoomLo.HasValue && zoomHi.HasValue && zoomHi > zoomLo)
+                {
+                    head.ZoomMin = zoomLo.Value;
+                    head.ZoomMax = zoomHi.Value;
+                }
             }
             catch (Exception e)
             {
                 log.Debug("UWB: unable to read the pan/tilt settings of a device: {0}", e.Message);
+            }
+        }
+
+        private static double? ToNumber(object value)
+        {
+            try
+            {
+                return value is IConvertible c ? c.ToDouble(System.Globalization.CultureInfo.InvariantCulture) : (double?)null;
+            }
+            catch (Exception)
+            {
+                return null;
             }
         }
 

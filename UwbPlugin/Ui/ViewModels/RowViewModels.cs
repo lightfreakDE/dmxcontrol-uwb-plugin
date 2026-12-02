@@ -1,5 +1,7 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using UwbPlugin.Core;
 
@@ -84,14 +86,44 @@ namespace UwbPlugin
         }
     }
 
+    /// <summary>One calibration point: the position of the tag and the pan/tilt of the head there.</summary>
+    public sealed class PointRow : UwbViewModelBase
+    {
+        private string number = string.Empty, error = string.Empty;
+
+        public CalibrationPoint Point { get; }
+
+        public PointRow(CalibrationPoint point)
+        {
+            Point = point;
+        }
+
+        public double X { get => Point.X; set { Point.X = value; InvokePropertyChanged(); } }
+        public double Y { get => Point.Y; set { Point.Y = value; InvokePropertyChanged(); } }
+        public double Z { get => Point.Z; set { Point.Z = value; InvokePropertyChanged(); } }
+        public double Pan { get => Point.Pan; set { Point.Pan = value; InvokePropertyChanged(); } }
+        public double Tilt { get => Point.Tilt; set { Point.Tilt = value; InvokePropertyChanged(); } }
+
+        /// <summary>Position in the list (display only).</summary>
+        public string Number { get => number; set => SetProperty(ref number, value); }
+
+        /// <summary>Error of the last calibration at this point in degrees (display only).</summary>
+        public string Error { get => error; set => SetProperty(ref error, value); }
+    }
+
     /// <summary>A moving head: all configuration values with change notification for the detail fields.</summary>
     public sealed class HeadRow : UwbViewModelBase
     {
         public HeadConfig Config { get; }
 
+        /// <summary>The calibration points of the head, as rows (kept in step with the list of the configuration).</summary>
+        public ObservableCollection<PointRow> Points { get; }
+
         public HeadRow(HeadConfig config)
         {
             Config = config;
+            Points = new ObservableCollection<PointRow>(config.Points.Select(p => new PointRow(p)));
+            Renumber();
         }
 
         public string Name { get => Config.Name; set { Config.Name = value; Changed(); } }
@@ -113,6 +145,12 @@ namespace UwbPlugin
         public double TiltMin { get => Config.TiltMin; set { Config.TiltMin = value; Changed(); } }
         public double TiltMax { get => Config.TiltMax; set { Config.TiltMax = value; Changed(); } }
 
+        public bool ZoomEnabled { get => Config.ZoomEnabled; set { Config.ZoomEnabled = value; Changed(); } }
+        public double SpotDiameter { get => Config.SpotDiameter; set { Config.SpotDiameter = value; Changed(); } }
+        public double ZoomMin { get => Config.ZoomMin; set { Config.ZoomMin = value; Changed(); } }
+        public double ZoomMax { get => Config.ZoomMax; set { Config.ZoomMax = value; Changed(); } }
+        public string ZoomMasterId { get => Config.ZoomMasterId; set { Config.ZoomMasterId = value; Changed(); } }
+
         public double OffsetPan { get => Config.OffsetPan; set { Config.OffsetPan = value; Changed(); } }
         public double OffsetTilt { get => Config.OffsetTilt; set { Config.OffsetTilt = value; Changed(); } }
 
@@ -120,17 +158,39 @@ namespace UwbPlugin
         public int TiltSign { get => Config.TiltSign; set { Config.TiltSign = value < 0 ? -1 : 1; Changed(); } }
         public double PanZero { get => Config.PanZero; set { Config.PanZero = value; Changed(); } }
         public double TiltOffset { get => Config.TiltOffset; set { Config.TiltOffset = value; Changed(); } }
+        public double PanScale { get => Config.PanScale; set { Config.PanScale = value; Changed(); } }
+        public double TiltScale { get => Config.TiltScale; set { Config.TiltScale = value; Changed(); } }
+        public double MountTiltX { get => Config.MountTiltX; set { Config.MountTiltX = value; Changed(); } }
+        public double MountTiltY { get => Config.MountTiltY; set { Config.MountTiltY = value; Changed(); } }
 
-        public double Ref1X { get => Config.Ref1X; set { Config.Ref1X = value; Changed(); } }
-        public double Ref1Y { get => Config.Ref1Y; set { Config.Ref1Y = value; Changed(); } }
-        public double Ref1Z { get => Config.Ref1Z; set { Config.Ref1Z = value; Changed(); } }
-        public double Ref1Pan { get => Config.Ref1Pan; set { Config.Ref1Pan = value; Changed(); } }
-        public double Ref1Tilt { get => Config.Ref1Tilt; set { Config.Ref1Tilt = value; Changed(); } }
-        public double Ref2X { get => Config.Ref2X; set { Config.Ref2X = value; Changed(); } }
-        public double Ref2Y { get => Config.Ref2Y; set { Config.Ref2Y = value; Changed(); } }
-        public double Ref2Z { get => Config.Ref2Z; set { Config.Ref2Z = value; Changed(); } }
-        public double Ref2Pan { get => Config.Ref2Pan; set { Config.Ref2Pan = value; Changed(); } }
-        public double Ref2Tilt { get => Config.Ref2Tilt; set { Config.Ref2Tilt = value; Changed(); } }
+        /// <summary>Adds a point. The list of the configuration is replaced, not changed: other threads may read the old one.</summary>
+        public PointRow AddPoint(CalibrationPoint point)
+        {
+            var row = new PointRow(point);
+            Points.Add(row);
+            Config.Points = Config.Points.Concat(new[] { point }).ToList();
+            Renumber();
+            return row;
+        }
+
+        public void RemovePoint(PointRow row)
+        {
+            Points.Remove(row);
+            Config.Points = Config.Points.Where(p => !ReferenceEquals(p, row.Point)).ToList();
+            Renumber();
+        }
+
+        public void ClearPoints()
+        {
+            Points.Clear();
+            Config.Points = new System.Collections.Generic.List<CalibrationPoint>();
+        }
+
+        private void Renumber()
+        {
+            for (int i = 0; i < Points.Count; i++)
+                Points[i].Number = (i + 1).ToString(CultureInfo.InvariantCulture);
+        }
 
         /// <summary>The configuration was changed from outside (calibration, master assignment, device range).</summary>
         public void Refresh() => InvokePropertyChanged(string.Empty);

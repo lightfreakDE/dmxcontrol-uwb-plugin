@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
+using org.dmxc.lumos.Kernel.PropertyType;
 using UwbPlugin.Core;
 
 namespace UwbPlugin
@@ -17,8 +18,9 @@ namespace UwbPlugin
         private readonly UwbService svc;
         private readonly Action<string> report;
         private HeadRow selected;
-        private string headStatus = string.Empty;
-        private string calibrationResult = string.Empty;
+        private string headStatus = string.Empty, zoomStatus = string.Empty;
+        private string calibrationResult = string.Empty, calibrationHint = string.Empty;
+        private PointRow selectedPoint;
 
         public HeadsViewModel(UwbService svc, Action<string> report)
         {
@@ -30,9 +32,12 @@ namespace UwbPlugin
             RemoveCommand = new RelayCommand(Remove, () => Selected != null);
             EnsureMastersCommand = new AsyncRelayCommand(EnsureMastersAsync);
             ReloadListsCommand = new RelayCommand(ReloadLists);
-            TagPositionCommand = new RelayCommand<string>(point => TakeTagPosition(int.Parse(point)), _ => Selected != null);
-            DevicePositionCommand = new AsyncRelayCommand<string>(point => TakeDevicePositionAsync(int.Parse(point)), _ => Selected != null);
-            CalibrateCommand = new AsyncRelayCommand(CalibrateAsync, () => Selected != null);
+            AddPointCommand = new AsyncRelayCommand(AddPointAsync, () => Selected != null);
+            AddEmptyPointCommand = new RelayCommand(AddEmptyPoint, () => Selected != null);
+            RemovePointCommand = new RelayCommand(RemovePoint, () => SelectedPoint != null);
+            TagPositionCommand = new RelayCommand(TakeTagPosition, () => SelectedPoint != null);
+            DevicePositionCommand = new AsyncRelayCommand(TakeDevicePositionAsync, () => SelectedPoint != null);
+            CalibrateCommand = new AsyncRelayCommand(CalibrateAsync, () => Selected != null && Selected.Points.Count >= 2);
             DockCommand = new RelayCommand(Dock);
 
             ReloadLists();
@@ -55,19 +60,41 @@ namespace UwbPlugin
                 if (!SetProperty(ref selected, value))
                     return;
                 CalibrationResult = string.Empty;
+                CalibrationHint = string.Empty;
+                SelectedPoint = null;
                 InvokePropertyChanged(nameof(HasSelection));
                 RemoveCommand.NotifyCanExecuteChanged();
-                TagPositionCommand.NotifyCanExecuteChanged();
-                DevicePositionCommand.NotifyCanExecuteChanged();
+                AddPointCommand.NotifyCanExecuteChanged();
+                AddEmptyPointCommand.NotifyCanExecuteChanged();
                 CalibrateCommand.NotifyCanExecuteChanged();
                 Refresh();
+            }
+        }
+
+        public PointRow SelectedPoint
+        {
+            get => selectedPoint;
+            set
+            {
+                if (!SetProperty(ref selectedPoint, value))
+                    return;
+                RemovePointCommand.NotifyCanExecuteChanged();
+                TagPositionCommand.NotifyCanExecuteChanged();
+                DevicePositionCommand.NotifyCanExecuteChanged();
             }
         }
 
         public bool HasSelection => Selected != null;
 
         public string HeadStatus { get => headStatus; private set => SetProperty(ref headStatus, value); }
+        public string ZoomStatus { get => zoomStatus; private set => SetProperty(ref zoomStatus, value); }
+
+        /// <summary>Choices of the zoom master picker.</summary>
+        public ObservableCollection<MasterInfo> ZoomMasterList { get; } = new ObservableCollection<MasterInfo>();
         public string CalibrationResult { get => calibrationResult; private set => SetProperty(ref calibrationResult, value); }
+
+        /// <summary>What the points still need for a better result (empty = nothing).</summary>
+        public string CalibrationHint { get => calibrationHint; private set => SetProperty(ref calibrationHint, value); }
 
         public bool SendToMasters { get => svc.SendToMasters; set { svc.SendToMasters = value; InvokePropertyChanged(); } }
         public bool AutoCreateHeadMasters { get => svc.Config.AutoCreateHeadMasters; set { svc.Config.AutoCreateHeadMasters = value; InvokePropertyChanged(); } }
@@ -77,18 +104,25 @@ namespace UwbPlugin
         public RelayCommand RemoveCommand { get; }
         public AsyncRelayCommand EnsureMastersCommand { get; }
         public RelayCommand ReloadListsCommand { get; }
-        public RelayCommand<string> TagPositionCommand { get; }
-        public AsyncRelayCommand<string> DevicePositionCommand { get; }
+        public AsyncRelayCommand AddPointCommand { get; }
+        public RelayCommand AddEmptyPointCommand { get; }
+        public RelayCommand RemovePointCommand { get; }
+        public RelayCommand TagPositionCommand { get; }
+        public AsyncRelayCommand DevicePositionCommand { get; }
         public AsyncRelayCommand CalibrateCommand { get; }
         public RelayCommand DockCommand { get; }
 
         /// <summary>Live part, called by the window timer.</summary>
         public void Refresh()
         {
-            string status = null;
+            string status = null, zoom = null;
             if (Selected != null)
+            {
                 svc.HeadOutput.Status.TryGetValue(Selected.Name, out status);
+                svc.ZoomOutput.Status.TryGetValue(Selected.Name, out zoom);
+            }
             HeadStatus = status ?? string.Empty;
+            ZoomStatus = zoom ?? string.Empty;
         }
 
         /// <summary>The plugin assigned a master or took over a device range in the background.</summary>
@@ -136,6 +170,13 @@ namespace UwbPlugin
                 if (!string.IsNullOrEmpty(h.MasterId) && masters.All(m => m.Id != h.MasterId))
                     masters.Add(new MasterInfo { Id = h.MasterId, Name = NOT_FOUND + h.MasterId });
             Replace(MasterList, masters, m => m.Id + "|" + m.Name);
+
+            var zoomMasters = new List<MasterInfo> { new MasterInfo { Id = string.Empty, Name = "(keiner)" } };
+            zoomMasters.AddRange(DmxcTools.ParameterMasters());
+            foreach (var h in Heads)
+                if (!string.IsNullOrEmpty(h.ZoomMasterId) && zoomMasters.All(m => m.Id != h.ZoomMasterId))
+                    zoomMasters.Add(new MasterInfo { Id = h.ZoomMasterId, Name = NOT_FOUND + h.ZoomMasterId });
+            Replace(ZoomMasterList, zoomMasters, m => m.Id + "|" + m.Name);
         }
 
         // replacing the items resets the ComboBox, so it is only done when something changed
@@ -169,57 +210,124 @@ namespace UwbPlugin
 
         private async Task EnsureMastersAsync()
         {
-            report("Position-Master werden angelegt und abgeglichen ...");
+            report("Master werden angelegt und abgeglichen ...");
             await svc.HeadOutput.EnsureAllAsync();
+            await svc.ZoomOutput.EnsureAllAsync();
             OnAssignmentsChanged();
             report(string.Empty);
         }
 
-        /// <summary>Copies the current tag position into reference point 1 or 2 of the selected head.</summary>
-        private void TakeTagPosition(int point)
+        /// <summary>The position of the tag of the selected head (the place the lamp is pointed at), or null with a message.</summary>
+        private CalibrationPoint TagPoint(HeadRow h)
         {
-            var h = Selected;
-            if (h == null) return;
             if (!svc.Latest.TryGetValue(h.TagId, out TagState s) || !s.IsVisible(DateTime.UtcNow))
             {
                 CalibrationResult = "Kein aktueller Tag " + h.TagId + " (Tracking gestartet?)";
-                return;
+                return null;
             }
-
-            double x = Math.Round(s.Filtered.X, 3), y = Math.Round(s.Filtered.Y, 3), z = Math.Round(s.Height(svc.Config), 3);
-            if (point == 1) { h.Ref1X = x; h.Ref1Y = y; h.Ref1Z = z; }
-            else { h.Ref2X = x; h.Ref2Y = y; h.Ref2Z = z; }
-            CalibrationResult = "Punkt " + point + ": Position vom Tag übernommen.";
+            return new CalibrationPoint
+            {
+                X = Math.Round(s.Filtered.X, 3),
+                Y = Math.Round(s.Filtered.Y, 3),
+                Z = Math.Round(s.Height(svc.Config), 3)
+            };
         }
 
-        /// <summary>Copies the pan/tilt the linked device outputs right now into reference point 1 or 2.</summary>
-        private async Task TakeDevicePositionAsync(int point)
+        /// <summary>The pan/tilt the linked device outputs right now, or null with a message.</summary>
+        private async Task<Position> DeviceAnglesAsync(HeadRow h)
         {
-            var h = Selected;
-            if (h == null) return;
             if (string.IsNullOrEmpty(h.DeviceId))
             {
                 CalibrationResult = "Dafür zuerst das Gerät in DMXControl zuordnen.";
-                return;
+                return null;
             }
 
             try
             {
                 var pos = await DevicePositions.ReadAsync(h.DeviceId);
                 if (pos == null)
-                {
                     CalibrationResult = "Vom Gerät kommen keine Pan/Tilt-Werte (Verbindung prüfen).";
-                    return;
-                }
-                double pan = Math.Round(pos.Pan, 2), tilt = Math.Round(pos.Tilt, 2);
-                if (point == 1) { h.Ref1Pan = pan; h.Ref1Tilt = tilt; }
-                else { h.Ref2Pan = pan; h.Ref2Tilt = tilt; }
-                CalibrationResult = string.Format(CultureInfo.CurrentCulture, "Punkt {0}: Pan {1:0.0}° und Tilt {2:0.0}° vom Gerät übernommen.", point, pan, tilt);
+                return pos;
             }
             catch (Exception e)
             {
                 CalibrationResult = "Gerät nicht lesbar: " + e.Message;
+                return null;
             }
+        }
+
+        /// <summary>Takes a new point: the position from the tag and the angles from the device, as far as both are there.</summary>
+        private async Task AddPointAsync()
+        {
+            var h = Selected;
+            if (h == null) return;
+
+            CalibrationResult = string.Empty;
+            var point = TagPoint(h);
+            string tagMessage = CalibrationResult; // set when there is no tag
+            bool haveTag = point != null;
+            var angles = string.IsNullOrEmpty(h.DeviceId) ? null : await DeviceAnglesAsync(h);
+            if (!haveTag && angles == null)
+            {
+                CalibrationResult = tagMessage + (string.IsNullOrEmpty(h.DeviceId) ? " Pan/Tilt können von Hand eingetragen werden." : string.Empty);
+                return;
+            }
+
+            point = point ?? new CalibrationPoint();
+            if (angles != null)
+            {
+                point.Pan = Math.Round(angles.Pan, 2);
+                point.Tilt = Math.Round(angles.Tilt, 2);
+            }
+            SelectedPoint = h.AddPoint(point);
+            CalibrateCommand.NotifyCanExecuteChanged();
+
+            CalibrationResult = string.Format(CultureInfo.CurrentCulture, "Punkt {0} aufgenommen: {1}, {2}.", h.Points.Count,
+                haveTag ? "Position vom Tag" : "Position fehlt (kein Tag)",
+                angles != null ? "Pan/Tilt vom Gerät" : "Pan/Tilt bitte eintragen");
+        }
+
+        private void AddEmptyPoint()
+        {
+            if (Selected == null) return;
+            SelectedPoint = Selected.AddPoint(new CalibrationPoint());
+            CalibrateCommand.NotifyCanExecuteChanged();
+        }
+
+        private void RemovePoint()
+        {
+            if (Selected == null || SelectedPoint == null) return;
+            Selected.RemovePoint(SelectedPoint);
+            SelectedPoint = null;
+            CalibrateCommand.NotifyCanExecuteChanged();
+        }
+
+        /// <summary>Copies the current tag position into the selected point.</summary>
+        private void TakeTagPosition()
+        {
+            var h = Selected;
+            var row = SelectedPoint;
+            if (h == null || row == null) return;
+            var point = TagPoint(h);
+            if (point == null) return;
+
+            row.X = point.X;
+            row.Y = point.Y;
+            row.Z = point.Z;
+            CalibrationResult = "Punkt " + row.Number + ": Position vom Tag übernommen.";
+        }
+
+        /// <summary>Copies the pan/tilt the linked device outputs right now into the selected point.</summary>
+        private async Task TakeDevicePositionAsync()
+        {
+            var row = SelectedPoint;
+            if (Selected == null || row == null) return;
+            var pos = await DeviceAnglesAsync(Selected);
+            if (pos == null) return;
+
+            row.Pan = Math.Round(pos.Pan, 2);
+            row.Tilt = Math.Round(pos.Tilt, 2);
+            CalibrationResult = string.Format(CultureInfo.CurrentCulture, "Punkt {0}: Pan {1:0.0}° und Tilt {2:0.0}° vom Gerät übernommen.", row.Number, row.Pan, row.Tilt);
         }
 
         private async Task CalibrateAsync()
@@ -227,19 +335,31 @@ namespace UwbPlugin
             var h = Selected;
             if (h == null) return;
 
-            // the offset the device has now: the angles of the reference points are real angles plus this offset
+            // the offset the device has now: the angles of the points are real angles plus this offset
             await DevicePositions.ReadSettingsAsync(h.Config);
             h.Refresh();
 
-            var cal = Aiming.CalibrateTwoPoints(h.Config, out double err);
-            h.PanSign = cal.PanSign;
-            h.TiltSign = cal.TiltSign;
-            h.PanZero = Math.Round(cal.PanZero, 2);
-            h.TiltOffset = Math.Round(cal.TiltOffset, 2);
+            var fit = Calibration.Fit(h.Config);
+            if (!fit.Ok)
+            {
+                CalibrationResult = fit.Message;
+                CalibrationHint = string.Empty;
+                return;
+            }
 
-            CalibrationResult = err < 2
-                ? string.Format(CultureInfo.CurrentCulture, "Eingelernt. Restfehler am zweiten Punkt: {0:0.0}°", err)
-                : string.Format(CultureInfo.CurrentCulture, "Restfehler {0:0.0}° ist groß: Lampenposition, Punkte und Pan/Tilt-Werte prüfen.", err);
+            h.PanSign = fit.Head.PanSign;
+            h.TiltSign = fit.Head.TiltSign;
+            h.PanZero = Math.Round(fit.Head.PanZero, 3);
+            h.TiltOffset = Math.Round(fit.Head.TiltOffset, 3);
+            h.PanScale = Math.Round(fit.Head.PanScale, 4);
+            h.TiltScale = Math.Round(fit.Head.TiltScale, 4);
+            h.MountTiltX = Math.Round(fit.Head.MountTiltX, 3);
+            h.MountTiltY = Math.Round(fit.Head.MountTiltY, 3);
+            for (int i = 0; i < h.Points.Count && i < fit.Errors.Length; i++)
+                h.Points[i].Error = fit.Errors[i].ToString("0.00", CultureInfo.CurrentCulture);
+
+            CalibrationResult = fit.Message;
+            CalibrationHint = fit.Hint;
         }
 
         private void Dock()

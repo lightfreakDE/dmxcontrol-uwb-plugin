@@ -46,6 +46,13 @@ namespace UwbPlugin
                 .Select(m => new MasterInfo { Id = m.ID, Name = m.Number + " - " + LabelOf(m) })
                 .ToList();
 
+        /// <summary>The parameter masters of the project (they carry the zoom).</summary>
+        public static List<MasterInfo> ParameterMasters() =>
+            MasterManager.getInstance().ParameterMasters
+                .OrderBy(m => m.Number)
+                .Select(m => new MasterInfo { Id = m.ID, Name = m.Number + " - " + LabelOf(m) })
+                .ToList();
+
         public static string LabelOf(IMasterFacade m) => string.IsNullOrEmpty(m.DisplayName) ? m.Name : m.DisplayName;
 
         /// <summary>Sets one fader of a master (0..1). False if the kernel did not accept it.</summary>

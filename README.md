@@ -19,7 +19,8 @@ Ob ein Gerät Anker oder Tag ist, wird weiterhin mit der Software von Makerfab f
 **Lampen**
 
 - Position der Movingheads in X/Y/Z, Zuordnung zu einem Tag, hängend oder stehend.
-- Einlernen der Ausrichtung über zwei Referenzpunkte.
+- Einlernen der Ausrichtung über mehrere Referenzpunkte (Ausgleichsrechnung, Fehler je Punkt).
+- Zoom über einen Parameter-Master: Je weiter das Ziel, desto enger der Zoom, damit der Lichtfleck gleich groß bleibt.
 - Ein Position-Master pro Lampe, auf Wunsch automatisch angelegt, mit passendem Min/Max.
 - 3D-Ansicht mit Soll-Strahl, Ist-Strahl (aktuelle Pan/Tilt-Stellung des Geräts) und optional der unkalibrierten Darstellung nach Gradzahl.
 
@@ -35,7 +36,7 @@ Ortung, Konfigurationsfenster und andockbare Live-Ansicht liefen in einem Debug-
 
 Noch **nicht bestätigt**:
 
-- Einlernen der Lampen, die Übertragung der Winkel auf echte Movingheads und der Ist-Strahl aus den Gerätewerten.
+- Einlernen mit mehreren Punkten, Zoom-Master (Anlegen, Bereich, Wirkung auf die Lampe), die Übertragung der Winkel auf echte Movingheads und der Ist-Strahl aus den Gerätewerten.
 - Anzeigename der automatisch angelegten Master und das Zurücksetzen der Offsets beim Abschalten des Makros (korrigiert, aber noch nicht in DMXControl nachgeprüft).
 - 3D-Berechnung mit echter Hardware.
 - Betrieb in einem installierten (nicht selbst gebauten) DMXControl.
@@ -111,10 +112,12 @@ Im Tab **Lampen (3D)**:
 
 1. Lampe anlegen: Name, Position der Lampen-Achse, Tag, "Stehend" falls sie nicht hängt. Die **Zielhöhe** gibt an, auf welche Höhe die Lampen im 2D-Betrieb zielen (z. B. Brusthöhe).
 2. Optional das **Gerät in DMXControl** zuordnen. Daraus liest das Plugin den Pan/Tilt-Bereich und die aktuelle Stellung. Sonst die Bereiche in Grad von Hand eintragen.
-3. **Einlernen:** Die Lampe im Programmer nacheinander auf zwei bekannte Punkte richten und je Punkt X/Y/Z sowie Pan/Tilt eintragen. "vom Tag" übernimmt X/Y/Z aus dem Standort des Tags, der dafür an die beleuchtete Stelle gehalten wird; "vom Gerät" übernimmt die aktuellen Pan/Tilt-Werte des zugeordneten Geräts. Danach **Einlernen (aus beiden Punkten)** drücken.
+3. **Einlernen:** Die Lampe im Programmer auf eine Stelle richten, an der der Tag liegt (in Zielhöhe), und **Punkt aufnehmen** drücken: Das übernimmt X/Y/Z vom Tag und Pan/Tilt vom Gerät. Mindestens 2 Punkte, besser 5 oder mehr, weit verteilt (nah und fern, links und rechts). Punkte lassen sich in der Tabelle von Hand ändern oder löschen. **Einlernen** rechnet per Ausgleichsrechnung Vorzeichen, Pan-Null und Tilt-Offset; ab 4 Punkten kommen die Winkelfaktoren dazu (falls die Gradangabe des Geräts nicht stimmt), ab 5 die Neigung der Aufhängung. Der Fehler je Punkt und ein Hinweis, was noch fehlt, stehen darunter. Das Ergebnis ist unter "Ergebnis" von Hand korrigierbar.
 4. **Master anlegen / abgleichen** drücken und den Master `UWB <Lampenname>` in DMXControl auf die Lampe anwenden. Darüber wird das Tracking aktiviert und deaktiviert.
 
 **Offset des Geräts:** DMXControl addiert den "Offset Pan" und "Offset Tilt" des Geräts zum Pan/Tilt-Wert, und der Bereich des Geräts gilt für diese Summe. Das Plugin liest den Offset vom zugeordneten Gerät (ohne Gerät trägst du ihn von Hand ein) und rechnet intern mit den echten Winkeln: Die Werte im Master sind der echte Winkel minus Offset, der Master-Bereich ist der Gerätebereich minus Offset. Wird der Offset nach dem Einlernen in DMXControl geändert, ist kein neues Einlernen nötig. Eine Lampe, die mit einem Offset ungleich 0 eingelernt wurde, vor dieser Änderung aber, muss einmal neu eingelernt werden.
+
+**Zoom nach Entfernung:** Bei der Lampe "Zoom folgt der Entfernung" aktivieren und den gewünschten Lichtfleck (Durchmesser in m) und den Zoomwinkel-Bereich der Lampe angeben (wird vom Gerät übernommen, sofern zugeordnet). Das Plugin legt den Parameter-Master `UWB Zoom <Lampenname>` an und schreibt den Winkel hinein, der den Lichtfleck konstant hält (Winkel = 2·atan(Durchmesser/2/Entfernung)). Diesen Master in DMXControl auf den Zoom der Lampe anwenden. Ist der Fleck mit dem Zoombereich nicht zu halten, bleibt der Zoom am Anschlag. Dieser Teil ist nur mit dem Rechenkern getestet, nicht in DMXControl.
 
 Gesendet wird, wenn "Berechnete Winkel an die Lampen-Master senden" gesetzt ist und bei der Lampe "Ausgabe" aktiv ist. Intern heißt der Master weiterhin "PositionMaster n", `UWB <Lampenname>` ist sein Anzeigename. Min/Max stellt das Plugin nur bei eigenen Mastern ein; von Hand zugewiesene fremde Master behalten ihren Wertebereich.
 
@@ -166,7 +169,9 @@ dotnet run
 | `TagFilter.cs` | Ruhebereich, Ausreißer, weiche Nachführung |
 | `UwbTracker.cs` | Zustand je Tag und Diagnose |
 | `TagMotion.cs` | Ausgabestufe: Nachlauf, Offsets, Raumbereich |
-| `Aiming.cs` | Lampenmodell, Zielwinkel, Einlernen |
+| `Aiming.cs` | Lampenmodell, Zielwinkel |
+| `Calibration.cs` | Einlernen aus mehreren Punkten |
+| `SpotZoom.cs` | Zoomwinkel nach Entfernung |
 | `MasterRange.cs` | Umrechnung von Grad in Master-Werte |
 | `TagOffset.cs` | Offsets je Tag |
 | `UwbConfig.cs` | Konfiguration |
@@ -179,6 +184,7 @@ dotnet run
 | Datei | Inhalt |
 |---|---|
 | `HeadMasterOutput.cs` | Position-Master je Lampe |
+| `HeadZoomOutput.cs` | Zoom-Master je Lampe |
 | `TagOffsetMacros.cs` | Offset-Makros |
 | `DevicePositions.cs` | Geräte und ihre aktuelle Pan/Tilt-Stellung |
 | `DmxcTools.cs` | gemeinsame Hilfen für Master und Fassaden |

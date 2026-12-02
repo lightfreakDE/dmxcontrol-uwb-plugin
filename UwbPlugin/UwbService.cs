@@ -13,6 +13,9 @@ namespace UwbPlugin
     {
         public Point3 Target { get; set; }
         public AimResult Aim { get; set; }
+
+        /// <summary>Distance from the head to the aim point in meters.</summary>
+        public double Distance { get; set; }
         public DateTime Time { get; set; }
     }
 
@@ -65,6 +68,9 @@ namespace UwbPlugin
         /// <summary>Drives the PositionMaster of every head with the calculated angles.</summary>
         public HeadMasterOutput HeadOutput { get; }
 
+        /// <summary>Drives the ParameterMaster of every head that zooms with the distance.</summary>
+        public HeadZoomOutput ZoomOutput { get; }
+
         /// <summary>The real pan/tilt of the devices linked to the heads.</summary>
         public DevicePositions Devices { get; }
 
@@ -74,6 +80,7 @@ namespace UwbPlugin
         {
             Config = UwbConfig.Load();
             HeadOutput = new HeadMasterOutput(this);
+            ZoomOutput = new HeadZoomOutput(this);
             OffsetMacros = new TagOffsetMacros(this, Offsets);
             Devices = new DevicePositions(() => Config);
             Apply();
@@ -137,6 +144,7 @@ namespace UwbPlugin
             targets.Clear();
             HeadStates.Clear();
             HeadOutput.Reset();
+            ZoomOutput.Reset();
             loopCts = new CancellationTokenSource();
             var loopToken = loopCts.Token;
             Task.Run(() => OutputLoop(loopToken), loopToken);
@@ -219,12 +227,19 @@ namespace UwbPlugin
                 var target = tag.AimPoint(cfg);
                 HeadStates.TryGetValue(h.Name, out HeadState old);
                 var aim = Aiming.Aim(h, target, old != null && old.Aim.Ok ? old.Aim.Pan : (double?)null);
-                HeadStates[h.Name] = new HeadState { Target = target, Aim = aim, Time = DateTime.UtcNow };
+                double distance = new Point3(h.X, h.Y, h.Z).DistanceTo(target);
+                HeadStates[h.Name] = new HeadState { Target = target, Aim = aim, Distance = distance, Time = DateTime.UtcNow };
 
                 if (SendToMasters)
+                {
                     HeadOutput.Publish(h, aim, DateTime.UtcNow);
+                    ZoomOutput.Publish(h, distance, DateTime.UtcNow);
+                }
                 else
+                {
                     HeadOutput.Status[h.Name] = "Senden ist ausgeschaltet (Haken \"Winkel an die Lampen-Master senden\")";
+                    ZoomOutput.Status[h.Name] = "Senden ist ausgeschaltet";
+                }
             }
         }
     }
