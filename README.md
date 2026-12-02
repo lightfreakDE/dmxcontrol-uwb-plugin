@@ -114,6 +114,8 @@ Im Tab **Lampen (3D)**:
 3. **Einlernen:** Die Lampe im Programmer nacheinander auf zwei bekannte Punkte richten und je Punkt X/Y/Z sowie Pan/Tilt eintragen. "vom Tag" übernimmt X/Y/Z aus dem Standort des Tags, der dafür an die beleuchtete Stelle gehalten wird; "vom Gerät" übernimmt die aktuellen Pan/Tilt-Werte des zugeordneten Geräts. Danach **Einlernen (aus beiden Punkten)** drücken.
 4. **Master anlegen / abgleichen** drücken und den Master `UWB <Lampenname>` in DMXControl auf die Lampe anwenden. Darüber wird das Tracking aktiviert und deaktiviert.
 
+**Offset des Geräts:** DMXControl addiert den "Offset Pan" und "Offset Tilt" des Geräts zum Pan/Tilt-Wert, und der Bereich des Geräts gilt für diese Summe. Das Plugin liest den Offset vom zugeordneten Gerät (ohne Gerät trägst du ihn von Hand ein) und rechnet intern mit den echten Winkeln: Die Werte im Master sind der echte Winkel minus Offset, der Master-Bereich ist der Gerätebereich minus Offset. Wird der Offset nach dem Einlernen in DMXControl geändert, ist kein neues Einlernen nötig. Eine Lampe, die mit einem Offset ungleich 0 eingelernt wurde, vor dieser Änderung aber, muss einmal neu eingelernt werden.
+
 Gesendet wird, wenn "Berechnete Winkel an die Lampen-Master senden" gesetzt ist und bei der Lampe "Ausgabe" aktiv ist. Intern heißt der Master weiterhin "PositionMaster n", `UWB <Lampenname>` ist sein Anzeigename. Min/Max stellt das Plugin nur bei eigenen Mastern ein; von Hand zugewiesene fremde Master behalten ihren Wertebereich.
 
 ### 4. Offsets über Executoren

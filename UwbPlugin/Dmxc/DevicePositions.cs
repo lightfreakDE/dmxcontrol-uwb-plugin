@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Lumos.GUI.Device;
 using LumosLIB.Kernel.Log;
+using LumosLIB.Tools.gRPC;
 using org.dmxc.lumos.Kernel.DeviceProperties;
 using org.dmxc.lumos.Kernel.PropertyType;
 using UwbPlugin.Core;
@@ -78,6 +79,61 @@ namespace UwbPlugin
             var prop = dev?.GUIProperties.FirstOrDefault(p => p.PropertyType == EPropertyType.Position);
             if (prop == null) return null;
             return await prop.CurrentOutputValue().ConfigureAwait(false) as Position;
+        }
+
+        /// <summary>Names of the device parameters (DMXControl: Position property, "Offset Pan" / "Offset Tilt").</summary>
+        private const string PARA_OFFSET_PAN = "Offset Pan";
+        private const string PARA_OFFSET_TILT = "Offset Tilt";
+
+        /// <summary>
+        /// Takes over the pan/tilt range and the offsets of the linked device into the head. Nothing changes
+        /// without a device or when it can not be read.
+        /// </summary>
+        public static async Task ReadSettingsAsync(HeadConfig head)
+        {
+            if (string.IsNullOrEmpty(head.DeviceId))
+                return;
+
+            try
+            {
+                var dev = await DeviceManager.getInstance().GetDeviceByID(head.DeviceId).ConfigureAwait(false);
+                var prop = dev?.GUIProperties.FirstOrDefault(p => p.PropertyType == EPropertyType.Position);
+                if (prop == null)
+                    return;
+
+                var type = prop.TypeDescriptor();
+                var lo = type?.LowerBound?.FromPropertyValue() as Position;
+                var hi = type?.UpperBound?.FromPropertyValue() as Position;
+                // ignore normalised ranges such as -1..1: only degree ranges are useful here
+                if (lo != null && hi != null && hi.Pan - lo.Pan >= 10 && hi.Tilt - lo.Tilt >= 10)
+                {
+                    head.PanMin = lo.Pan;
+                    head.PanMax = hi.Pan;
+                    head.TiltMin = lo.Tilt;
+                    head.TiltMax = hi.Tilt;
+                }
+
+                head.OffsetPan = await ReadNumberAsync(prop, PARA_OFFSET_PAN, head.OffsetPan).ConfigureAwait(false);
+                head.OffsetTilt = await ReadNumberAsync(prop, PARA_OFFSET_TILT, head.OffsetTilt).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                log.Debug("UWB: unable to read the pan/tilt settings of a device: {0}", e.Message);
+            }
+        }
+
+        private static async Task<double> ReadNumberAsync(Lumos.GUI.Facade.DeviceProperties.IDevicePropertyFacade prop, string parameter, double fallback)
+        {
+            try
+            {
+                object value = await prop.getParameterAsync(parameter).ConfigureAwait(false);
+                return value is IConvertible c ? c.ToDouble(System.Globalization.CultureInfo.InvariantCulture) : fallback;
+            }
+            catch (Exception e)
+            {
+                log.Debug("UWB: unable to read the device parameter '{0}': {1}", parameter, e.Message);
+                return fallback;
+            }
         }
 
         /// <summary>Devices of the project that have a position property (moving heads).</summary>

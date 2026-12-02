@@ -212,8 +212,8 @@ namespace UwbPlugin
                     }
                 }
 
-                // take over the range of the real device, if one is linked
-                await ReadDeviceRangeAsync(head).ConfigureAwait(false);
+                // take over the range and the offsets of the real device, if one is linked
+                await DevicePositions.ReadSettingsAsync(head).ConfigureAwait(false);
 
                 bool labelFailed = false;
                 if (owned)
@@ -225,8 +225,9 @@ namespace UwbPlugin
                         if (labelFailed)
                             log.Warn("UWB: unable to set the display name '{0}' on a position master", wantedName);
                     }
-                    await SetIfDifferentAsync(master, MasterParameters.PARA_MIN, head.PanMin, head.TiltMin).ConfigureAwait(false);
-                    await SetIfDifferentAsync(master, MasterParameters.PARA_MAX, head.PanMax, head.TiltMax).ConfigureAwait(false);
+                    // the master carries the values DMXControl takes: the device range minus the offset it adds
+                    await SetIfDifferentAsync(master, MasterParameters.PARA_MIN, head.PanMin - head.OffsetPan, head.TiltMin - head.OffsetTilt).ConfigureAwait(false);
+                    await SetIfDifferentAsync(master, MasterParameters.PARA_MAX, head.PanMax - head.OffsetPan, head.TiltMax - head.OffsetTilt).ConfigureAwait(false);
                 }
 
                 var min = await GetPositionAsync(master, MasterParameters.PARA_MIN).ConfigureAwait(false);
@@ -286,34 +287,5 @@ namespace UwbPlugin
             await master.setParameterAsync(parameter, new Position(pan, tilt)).ConfigureAwait(false);
         }
 
-        private static Task ReadDeviceRangeAsync(HeadConfig head)
-        {
-            if (string.IsNullOrEmpty(head.DeviceId))
-                return Task.CompletedTask;
-
-            return Task.Run(async () =>
-            {
-                try
-                {
-                    var dev = await DeviceManager.getInstance().GetDeviceByID(head.DeviceId).ConfigureAwait(false);
-                    var prop = dev?.GUIProperties.FirstOrDefault(p => p.PropertyType == EPropertyType.Position);
-                    var type = prop?.TypeDescriptor();
-                    var lo = type?.LowerBound?.FromPropertyValue() as Position;
-                    var hi = type?.UpperBound?.FromPropertyValue() as Position;
-                    // ignore normalised ranges such as -1..1: only degree ranges are useful here
-                    if (lo == null || hi == null || hi.Pan - lo.Pan < 10 || hi.Tilt - lo.Tilt < 10)
-                        return;
-
-                    head.PanMin = lo.Pan;
-                    head.PanMax = hi.Pan;
-                    head.TiltMin = lo.Tilt;
-                    head.TiltMax = hi.Tilt;
-                }
-                catch (Exception e)
-                {
-                    log.Debug("UWB: unable to read the pan/tilt range of a device: {0}", e.Message);
-                }
-            });
-        }
     }
 }

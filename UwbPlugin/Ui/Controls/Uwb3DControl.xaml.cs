@@ -298,7 +298,7 @@ namespace UwbPlugin
         /// </summary>
         private static void AddUncalibrated(HeadFrame f, double pan, double tilt, Vector3D calibrated, string what)
         {
-            var nominal = new HeadConfig { X = f.Head.X, Y = f.Head.Y, Z = f.Head.Z, Standing = f.Head.Standing };
+            var nominal = new HeadConfig { X = f.Head.X, Y = f.Head.Y, Z = f.Head.Z, Standing = f.Head.Standing, OffsetPan = f.Head.OffsetPan, OffsetTilt = f.Head.OffsetTilt };
             var direction = ToVector(Aiming.Direction(nominal, pan, tilt));
             f.Uncalibrated = direction;
 

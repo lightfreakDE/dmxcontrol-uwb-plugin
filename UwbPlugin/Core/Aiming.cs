@@ -65,10 +65,21 @@ namespace UwbPlugin.Core
         public double PanZero { get; set; }
         public double TiltOffset { get; set; }
 
+        /// <summary>
+        /// Range of the device in degrees. It applies to the real angle (the value DMXControl shows plus the offset
+        /// below), so the values the head is driven with can reach from PanMin - OffsetPan to PanMax - OffsetPan.
+        /// </summary>
         public double PanMin { get; set; } = -270;
         public double PanMax { get; set; } = 270;
         public double TiltMin { get; set; } = -135;
         public double TiltMax { get; set; } = 135;
+
+        /// <summary>
+        /// "Offset Pan" / "Offset Tilt" of the device in DMXControl: it is added to the pan/tilt value (a head set to
+        /// pan 10 with an offset of -5 moves to 5 degrees). Taken from the device when one is linked.
+        /// </summary>
+        public double OffsetPan { get; set; }
+        public double OffsetTilt { get; set; }
 
         // two reference points the head was manually pointed at (for the calibration)
         public double Ref1X { get; set; }
@@ -97,16 +108,19 @@ namespace UwbPlugin.Core
     {
         private const double Rad = Math.PI / 180.0;
 
-        /// <summary>Unit direction of the beam for the given DMX angles.</summary>
+        /// <summary>Unit direction of the beam for the given pan/tilt values (as DMXControl shows them, without the device offset).</summary>
         public static Point3 Direction(HeadConfig h, double pan, double tilt)
         {
-            double az = (h.PanZero + h.PanSign * pan) * Rad;
-            double th = h.TiltSign * (tilt - h.TiltOffset) * Rad;
+            double az = (h.PanZero + h.PanSign * (pan + h.OffsetPan)) * Rad;
+            double th = h.TiltSign * (tilt + h.OffsetTilt - h.TiltOffset) * Rad;
             double vertical = Math.Cos(th) * (h.Standing ? 1 : -1);
             return new Point3(Math.Sin(th) * Math.Cos(az), Math.Sin(th) * Math.Sin(az), vertical);
         }
 
-        /// <summary>DMX pan/tilt that point the head at <paramref name="target"/>.</summary>
+        /// <summary>
+        /// Pan/tilt values (without the device offset, as DMXControl takes them) that point the head at <paramref name="target"/>.
+        /// The range of the head is checked against the real angle, which includes the offset.
+        /// </summary>
         /// <param name="previousPan">When given, the solution closest to it is preferred (no needless 360 degree turns).</param>
         public static AimResult Aim(HeadConfig h, Point3 target, double? previousPan = null)
         {
@@ -125,22 +139,23 @@ namespace UwbPlugin.Core
             // the same direction is reached by (azimuth, +theta) and (azimuth + 180, -theta)
             foreach (var branch in new[] { Tuple.Create(azimuth, theta0), Tuple.Create(azimuth + 180.0, -theta0) })
             {
+                // real angles of the device (with offset); the values to drive it with are these minus the offset
                 double tilt = h.TiltOffset + h.TiltSign * branch.Item2;
                 if (tilt < h.TiltMin - 1e-9 || tilt > h.TiltMax + 1e-9)
                     continue;
 
                 double panBase = h.PanSign * (branch.Item1 - h.PanZero);
-                // all equivalent pan values (multiples of 360 degrees) inside the range
+                // all equivalent pan angles (multiples of 360 degrees) inside the range
                 double start = Math.Ceiling((h.PanMin - panBase) / 360.0 - 1e-9);
                 for (double k = start; panBase + 360.0 * k <= h.PanMax + 1e-9; k++)
                 {
                     double pan = panBase + 360.0 * k;
-                    double reference = previousPan ?? (h.PanMin + h.PanMax) / 2.0;
+                    double reference = previousPan.HasValue ? previousPan.Value + h.OffsetPan : (h.PanMin + h.PanMax) / 2.0;
                     double score = Math.Abs(pan - reference);
                     if (score < bestScore)
                     {
                         bestScore = score;
-                        best = new AimResult { Ok = true, Pan = pan, Tilt = tilt };
+                        best = new AimResult { Ok = true, Pan = pan - h.OffsetPan, Tilt = tilt - h.OffsetTilt };
                     }
                 }
             }
@@ -165,8 +180,9 @@ namespace UwbPlugin.Core
             double azimuth = Math.Atan2(dy, dx) / Rad;
             double theta = Math.Atan2(horizontal, h.Standing ? dz : -dz) / Rad;
 
-            c.PanZero = Normalize(azimuth - panSign * pan);
-            c.TiltOffset = tilt - tiltSign * theta;
+            // the head turned to the shown values plus its device offset
+            c.PanZero = Normalize(azimuth - panSign * (pan + h.OffsetPan));
+            c.TiltOffset = tilt + h.OffsetTilt - tiltSign * theta;
             return c;
         }
 

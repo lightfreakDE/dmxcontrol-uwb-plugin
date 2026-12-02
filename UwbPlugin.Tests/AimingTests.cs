@@ -31,6 +31,7 @@ namespace UwbPlugin.Tests
             MasterFader(check);
             Offsets(check);
             Motion(check);
+            DeviceOffsets(check);
         }
 
         private static void RoundTrip(Action<bool, string> check)
@@ -133,6 +134,76 @@ namespace UwbPlugin.Tests
             store.Reset(1);
             var r = store.Get(1);
             check(r.X == 0 && r.Y == 0 && r.Z == 0 && r.Smoothing == 0, "offsets: reset restores the configured values");
+        }
+
+        /// <summary>DMXControl adds the "Offset Pan/Tilt" of a device to the pan/tilt value and applies the range to the sum.</summary>
+        private static void DeviceOffsets(Action<bool, string> check)
+        {
+            const double offsetPan = 35, offsetTilt = -12;
+
+            // 1. the beam hits the target and the values stay inside the range shifted by the offset
+            var head = Truth(false, -1, 1, 20, 15);
+            head.OffsetPan = offsetPan;
+            head.OffsetTilt = offsetTilt;
+            bool hits = true, inside = true;
+            int reached = 0;
+            var rnd = new Random(11);
+            for (int i = 0; i < 300; i++)
+            {
+                var target = new Point3(rnd.NextDouble() * 10 - 2, rnd.NextDouble() * 8 - 2, rnd.NextDouble() * 2);
+                var r = Aiming.Aim(head, target);
+                if (!r.Ok) continue;
+                reached++;
+                hits &= Aiming.Residual(head, target, r.Pan, r.Tilt) < 1e-4;
+                inside &= r.Pan + offsetPan >= head.PanMin - 1e-6 && r.Pan + offsetPan <= head.PanMax + 1e-6
+                          && r.Tilt + offsetTilt >= head.TiltMin - 1e-6 && r.Tilt + offsetTilt <= head.TiltMax + 1e-6;
+            }
+            check(hits && inside && reached > 100, "offsets: the head is driven with the values minus the device offset, the range applies to the real angle");
+
+            // 2. calibrating with an offset gives the same real directions as without one
+            var truth = Truth(false, 1, -1, -65, -90);
+            truth.OffsetPan = offsetPan;
+            truth.OffsetTilt = offsetTilt;
+            var r1 = new Point3(5, 2, 0);
+            var r2 = new Point3(1, 7, 0.5);
+            var a1 = Aiming.Aim(truth, r1);
+            var a2 = Aiming.Aim(truth, r2);
+            var known = new HeadConfig
+            {
+                X = truth.X, Y = truth.Y, Z = truth.Z, OffsetPan = offsetPan, OffsetTilt = offsetTilt,
+                Ref1X = r1.X, Ref1Y = r1.Y, Ref1Z = r1.Z, Ref1Pan = a1.Pan, Ref1Tilt = a1.Tilt,
+                Ref2X = r2.X, Ref2Y = r2.Y, Ref2Z = r2.Z, Ref2Pan = a2.Pan, Ref2Tilt = a2.Tilt
+            };
+            var cal = Aiming.CalibrateTwoPoints(known, out double err);
+            double worst = 0;
+            for (int i = 0; i < 100; i++)
+            {
+                var target = new Point3(rnd.NextDouble() * 8, rnd.NextDouble() * 8, rnd.NextDouble());
+                var a = Aiming.Aim(cal, target);
+                if (a.Ok) worst = Math.Max(worst, Aiming.Residual(truth, target, a.Pan, a.Tilt));
+            }
+            check(err < 1e-4 && worst < 1e-4, "offsets: two reference points recover the head with a device offset (worst miss " + worst.ToString("0.0e+0") + " deg)");
+
+            // 3. the offset is changed in DMXControl afterwards: the learned head stays right, only the values move by the change
+            const double newPan = -20, newTilt = 8;
+            var changed = cal.Copy();
+            changed.OffsetPan = newPan;
+            changed.OffsetTilt = newTilt;
+            var truthChanged = truth.Copy();
+            truthChanged.OffsetPan = newPan;
+            truthChanged.OffsetTilt = newTilt;
+            var t = new Point3(4, 5, 1);
+            var before = Aiming.Aim(cal, t);
+            var after = Aiming.Aim(changed, t);
+            bool shifted = before.Ok && after.Ok && Math.Abs(after.Pan - (before.Pan + offsetPan - newPan)) < 1e-6 && Math.Abs(after.Tilt - (before.Tilt + offsetTilt - newTilt)) < 1e-6;
+            check(shifted && Aiming.Residual(truthChanged, t, after.Pan, after.Tilt) < 1e-4, "offsets: a changed device offset needs no new calibration");
+
+            // 4. a large offset moves the reachable values: the pan limit of the head applies to the sum
+            var limited = Truth(false, 1, 1, 0, 0);
+            limited.OffsetPan = 90;
+            var behind = Aiming.Aim(limited, new Point3(limited.X + 3, limited.Y, 0)); // real pan 0 -> value -90
+            var side = Aiming.Aim(limited, new Point3(limited.X, limited.Y + 3, 0));  // real pan 90 -> value 0
+            check(behind.Ok && Math.Abs(behind.Pan + 90) < 1e-6 && side.Ok && Math.Abs(side.Pan) < 1e-6, "offsets: pan values are real angles minus the offset");
         }
 
         private static void Motion(Action<bool, string> check)

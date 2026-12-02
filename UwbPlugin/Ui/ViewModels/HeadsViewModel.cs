@@ -32,7 +32,7 @@ namespace UwbPlugin
             ReloadListsCommand = new RelayCommand(ReloadLists);
             TagPositionCommand = new RelayCommand<string>(point => TakeTagPosition(int.Parse(point)), _ => Selected != null);
             DevicePositionCommand = new AsyncRelayCommand<string>(point => TakeDevicePositionAsync(int.Parse(point)), _ => Selected != null);
-            CalibrateCommand = new RelayCommand(Calibrate, () => Selected != null);
+            CalibrateCommand = new AsyncRelayCommand(CalibrateAsync, () => Selected != null);
             DockCommand = new RelayCommand(Dock);
 
             ReloadLists();
@@ -79,7 +79,7 @@ namespace UwbPlugin
         public RelayCommand ReloadListsCommand { get; }
         public RelayCommand<string> TagPositionCommand { get; }
         public AsyncRelayCommand<string> DevicePositionCommand { get; }
-        public RelayCommand CalibrateCommand { get; }
+        public AsyncRelayCommand CalibrateCommand { get; }
         public RelayCommand DockCommand { get; }
 
         /// <summary>Live part, called by the window timer.</summary>
@@ -222,10 +222,14 @@ namespace UwbPlugin
             }
         }
 
-        private void Calibrate()
+        private async Task CalibrateAsync()
         {
             var h = Selected;
             if (h == null) return;
+
+            // the offset the device has now: the angles of the reference points are real angles plus this offset
+            await DevicePositions.ReadSettingsAsync(h.Config);
+            h.Refresh();
 
             var cal = Aiming.CalibrateTwoPoints(h.Config, out double err);
             h.PanSign = cal.PanSign;

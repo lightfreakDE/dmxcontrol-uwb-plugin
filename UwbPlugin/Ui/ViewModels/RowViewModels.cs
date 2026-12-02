@@ -113,6 +113,9 @@ namespace UwbPlugin
         public double TiltMin { get => Config.TiltMin; set { Config.TiltMin = value; Changed(); } }
         public double TiltMax { get => Config.TiltMax; set { Config.TiltMax = value; Changed(); } }
 
+        public double OffsetPan { get => Config.OffsetPan; set { Config.OffsetPan = value; Changed(); } }
+        public double OffsetTilt { get => Config.OffsetTilt; set { Config.OffsetTilt = value; Changed(); } }
+
         public int PanSign { get => Config.PanSign; set { Config.PanSign = value < 0 ? -1 : 1; Changed(); } }
         public int TiltSign { get => Config.TiltSign; set { Config.TiltSign = value < 0 ? -1 : 1; Changed(); } }
         public double PanZero { get => Config.PanZero; set { Config.PanZero = value; Changed(); } }

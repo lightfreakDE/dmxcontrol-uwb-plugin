@@ -102,6 +102,15 @@
                                 <TextBlock Style="{StaticResource Label}" Text="bis" Margin="0,0,4,0"/>
                                 <TextBox Width="55" Margin="0" Text="{Binding Selected.TiltMax, Converter={StaticResource Number}}"/>
                             </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
+                                        ToolTip="Der Offset, den DMXControl beim Gerät zu Pan/Tilt addiert (Gerätekonfiguration: Offset Pan / Offset Tilt). Er wird vom Gerät übernommen; ohne zugeordnetes Gerät kann er hier eingetragen werden.">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Offset des Geräts"/>
+                                <TextBlock Style="{StaticResource Label}" Text="Pan"/>
+                                <TextBox Width="55" Margin="0,0,4,0" Text="{Binding Selected.OffsetPan, Converter={StaticResource Number}}"/>
+                                <TextBlock Style="{StaticResource Label}" Text="°   Tilt"/>
+                                <TextBox Width="55" Margin="0,0,4,0" Text="{Binding Selected.OffsetTilt, Converter={StaticResource Number}}"/>
+                                <TextBlock Style="{StaticResource Label}" Text="°"/>
+                            </StackPanel>
                         </StackPanel>
                     </GroupBox>
 
