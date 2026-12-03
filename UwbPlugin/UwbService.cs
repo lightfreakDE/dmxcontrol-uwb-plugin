@@ -71,6 +71,9 @@ namespace UwbPlugin
         /// <summary>Drives the ParameterMaster of every head that zooms with the distance.</summary>
         public HeadZoomOutput ZoomOutput { get; }
 
+        /// <summary>Inputs of the Input Assignment that choose the tag of each head.</summary>
+        public HeadTagInput TagInput { get; }
+
         /// <summary>The real pan/tilt of the devices linked to the heads.</summary>
         public DevicePositions Devices { get; }
 
@@ -81,6 +84,7 @@ namespace UwbPlugin
             Config = UwbConfig.Load();
             HeadOutput = new HeadMasterOutput(this);
             ZoomOutput = new HeadZoomOutput(this);
+            TagInput = new HeadTagInput(this);
             OffsetMacros = new TagOffsetMacros(this, Offsets);
             Devices = new DevicePositions(() => Config);
             Apply();
@@ -200,6 +204,7 @@ namespace UwbPlugin
                 prev = now;
                 var cfg = snapshot;
                 OffsetMacros.Update();
+                TagInput.Sync(cfg);
 
                 foreach (var kv in targets)
                 {
@@ -221,7 +226,7 @@ namespace UwbPlugin
         {
             foreach (var h in cfg.Heads)
             {
-                if (!h.Enabled || h.TagId != tag.TagId)
+                if (!h.Enabled || TagInput.EffectiveTag(h) != tag.TagId)
                     continue;
 
                 var target = tag.AimPoint(cfg);

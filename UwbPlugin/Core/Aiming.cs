@@ -49,6 +49,9 @@ namespace UwbPlugin.Core
 
         public bool Enabled { get; set; } = true;
 
+        /// <summary>Fixed key of the head (survives a rename); assigned by the service, empty in old configurations.</summary>
+        public string Id { get; set; } = string.Empty;
+
         private string masterId = string.Empty;
 
         /// <summary>PositionMaster that receives this head's calculated pan/tilt (created automatically if empty).</summary>

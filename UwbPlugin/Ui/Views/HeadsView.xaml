@@ -39,7 +39,8 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
                         <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" ElementStyle="{StaticResource Cell}"/>
-                        <DataGridTextColumn Header="Folgt Tag" Binding="{Binding TagId}" Width="85" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Standard-Tag" Binding="{Binding TagId}" Width="100" ElementStyle="{StaticResource Cell}"/>
+                        <DataGridTextColumn Header="Folgt Tag" Binding="{Binding ActiveTag, Mode=OneWay}" Width="85" IsReadOnly="True" ElementStyle="{StaticResource Cell}"/>
                         <DataGridTemplateColumn Header="Ausgabe" Width="80">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
@@ -52,6 +53,8 @@
                 </DataGrid>
 
                 <StackPanel IsEnabled="{Binding HasSelection}">
+                    <TextBlock Style="{StaticResource Hint}" Margin="4,0,0,6" Text="{Binding TagInputStatus}"
+                               ToolTip="In der Eingangszuweisung von DMXControl gibt es für jede Lampe den Eingang 'UWB Tag &lt;Lampenname&gt;' (Kategorie UWB). Der Wert wählt die Tag-ID; ein negativer Wert heißt: kein Tag."/>
                     <GroupBox Header="Position der Lampen-Achse [m]">
                         <WrapPanel>
                             <TextBlock Style="{StaticResource Label}" Text="X"/>

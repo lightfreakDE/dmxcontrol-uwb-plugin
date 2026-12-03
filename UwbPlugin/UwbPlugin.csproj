@@ -9,7 +9,7 @@
     <RootNamespace>UwbPlugin</RootNamespace>
     <AssemblyName>UwbPlugin</AssemblyName>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>0.0.1</Version>
+    <Version>0.0.2</Version>
     <Description>MaUWB (Makerfab) tracking plugin for DMXControl 3</Description>
     <!--
       DMXControl build output (Debug) the plugin compiles against and is copied to (into its Plugins folder).

@@ -18,7 +18,7 @@ namespace UwbPlugin
         private readonly UwbService svc;
         private readonly Action<string> report;
         private HeadRow selected;
-        private string headStatus = string.Empty, zoomStatus = string.Empty;
+        private string headStatus = string.Empty, zoomStatus = string.Empty, tagInputStatus = string.Empty;
         private string calibrationResult = string.Empty, calibrationHint = string.Empty;
         private PointRow selectedPoint;
 
@@ -88,6 +88,7 @@ namespace UwbPlugin
 
         public string HeadStatus { get => headStatus; private set => SetProperty(ref headStatus, value); }
         public string ZoomStatus { get => zoomStatus; private set => SetProperty(ref zoomStatus, value); }
+        public string TagInputStatus { get => tagInputStatus; private set => SetProperty(ref tagInputStatus, value); }
 
         /// <summary>Choices of the zoom master picker.</summary>
         public ObservableCollection<MasterInfo> ZoomMasterList { get; } = new ObservableCollection<MasterInfo>();
@@ -115,14 +116,19 @@ namespace UwbPlugin
         /// <summary>Live part, called by the window timer.</summary>
         public void Refresh()
         {
-            string status = null, zoom = null;
+            foreach (var row in Heads)
+                row.SetActiveTag(svc.TagInput.EffectiveTag(row.Config));
+
+            string status = null, zoom = null, tagInput = null;
             if (Selected != null)
             {
+                tagInput = svc.TagInput.Status(Selected.Config);
                 svc.HeadOutput.Status.TryGetValue(Selected.Name, out status);
                 svc.ZoomOutput.Status.TryGetValue(Selected.Name, out zoom);
             }
             HeadStatus = status ?? string.Empty;
             ZoomStatus = zoom ?? string.Empty;
+            TagInputStatus = tagInput ?? string.Empty;
         }
 
         /// <summary>The plugin assigned a master or took over a device range in the background.</summary>
@@ -220,9 +226,10 @@ namespace UwbPlugin
         /// <summary>The position of the tag of the selected head (the place the lamp is pointed at), or null with a message.</summary>
         private CalibrationPoint TagPoint(HeadRow h)
         {
-            if (!svc.Latest.TryGetValue(h.TagId, out TagState s) || !s.IsVisible(DateTime.UtcNow))
+            int tagId = svc.TagInput.EffectiveTag(h.Config);
+            if (!svc.Latest.TryGetValue(tagId, out TagState s) || !s.IsVisible(DateTime.UtcNow))
             {
-                CalibrationResult = "Kein aktueller Tag " + h.TagId + " (Tracking gestartet?)";
+                CalibrationResult = "Kein aktueller Tag " + tagId + " (Tracking gestartet?)";
                 return null;
             }
             return new CalibrationPoint

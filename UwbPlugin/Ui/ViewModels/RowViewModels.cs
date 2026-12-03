@@ -128,7 +128,21 @@ namespace UwbPlugin
 
         public string Name { get => Config.Name; set { Config.Name = value; Changed(); } }
         public bool Enabled { get => Config.Enabled; set { Config.Enabled = value; Changed(); } }
+        /// <summary>Tag of the configuration: applies until the input assignment chooses another one.</summary>
         public int TagId { get => Config.TagId; set { Config.TagId = value; Changed(); } }
+
+        private int activeTag;
+
+        /// <summary>The tag the head follows right now (-1 = none); refreshed by the window timer.</summary>
+        public string ActiveTag => activeTag < 0 ? "-" : activeTag.ToString(System.Globalization.CultureInfo.CurrentCulture);
+
+        public void SetActiveTag(int tag)
+        {
+            if (tag == activeTag) return;
+            activeTag = tag;
+            InvokePropertyChanged(nameof(ActiveTag));
+        }
+
         public bool DriveMaster { get => Config.DriveMaster; set { Config.DriveMaster = value; Changed(); } }
 
         public double X { get => Config.X; set { Config.X = value; Changed(); } }
