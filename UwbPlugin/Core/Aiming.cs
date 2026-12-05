@@ -191,6 +191,9 @@ namespace UwbPlugin.Core
     {
         private const double Rad = Math.PI / 180.0;
 
+        // tilt angles this close to the pan axis count for both sides
+        private const double SideTolerance = 5;
+
         /// <summary>Unit direction of the beam for the given pan/tilt values (as DMXControl shows them, without the device offset).</summary>
         public static Point3 Direction(HeadConfig h, double pan, double tilt)
         {
@@ -225,6 +228,19 @@ namespace UwbPlugin.Core
             // one turn of the beam (360 degrees) is 360 / scale degrees of the pan value
             double turn = 360.0 / Math.Max(h.PanScale, 1e-6);
 
+            // Every direction can be reached tilting to either side. Stay on the side the head was taught on: the other one
+            // is only extrapolated, and a small error of the tilt range or zero point shows there twice.
+            int taughtSide = 0;
+            if (h.Points.Count > 0)
+            {
+                double mean = 0;
+                foreach (var p in h.Points)
+                    mean += p.Tilt + h.OffsetTilt - h.TiltOffset;
+                mean /= h.Points.Count;
+                if (Math.Abs(mean) > SideTolerance)
+                    taughtSide = Math.Sign(mean);
+            }
+
             // the same direction is reached by (azimuth, +theta) and (azimuth + 180, -theta)
             foreach (var branch in new[] { Tuple.Create(azimuth, theta0), Tuple.Create(azimuth + 180.0, -theta0) })
             {
@@ -241,6 +257,8 @@ namespace UwbPlugin.Core
                     double pan = panBase + turn * k;
                     double reference = previousPan.HasValue ? previousPan.Value + h.OffsetPan : (h.PanMin + h.PanMax) / 2.0;
                     double score = Math.Abs(pan - reference);
+                    if ((tilt - h.TiltOffset) * taughtSide < -SideTolerance)
+                        score += 1e6; // only when the taught side can not reach the target
                     if (score < bestScore)
                     {
                         bestScore = score;

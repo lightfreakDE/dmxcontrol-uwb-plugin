@@ -49,6 +49,9 @@ namespace UwbPlugin.Core
         public const int MinPointsForScales = 4;
         public const int MinPointsForMount = 5;
 
+        // a moving head has tilt zero in the middle of its range; more offset than this hints at a wrong range instead
+        private const double PlausibleTiltOffset = 6;
+
         private const double Rad = Math.PI / 180.0;
 
         // parameter vector: pan zero, tilt offset, pan scale, tilt scale, lean towards X, lean towards Y
@@ -66,6 +69,19 @@ namespace UwbPlugin.Core
             var points = head.Points.ToList();
             if (points.Count < 2)
                 return new CalibrationResult { Message = "Für das Einlernen werden mindestens 2 Punkte gebraucht." };
+
+            // points without data would be calculated silently into a nonsense alignment
+            int empty = points.FindIndex(p => p.X == 0 && p.Y == 0 && p.Z == 0 && p.Pan == 0 && p.Tilt == 0);
+            if (empty >= 0)
+                return new CalibrationResult { Message = "Punkt " + (empty + 1) + " ist leer: bitte ausfüllen oder entfernen." };
+            bool samePlace = points.All(p => Math.Abs(p.X - points[0].X) < 0.5 && Math.Abs(p.Y - points[0].Y) < 0.5 && Math.Abs(p.Z - points[0].Z) < 0.5);
+            bool sameAngles = points.All(p => Math.Abs(p.Pan - points[0].Pan) < 0.5 && Math.Abs(p.Tilt - points[0].Tilt) < 0.5);
+            if (sameAngles && !samePlace)
+                return new CalibrationResult
+                {
+                    Message = "Alle Punkte haben dieselben Pan/Tilt-Werte, obwohl sie an verschiedenen Orten liegen. "
+                              + "Die Werte wurden nicht vom Gerät übernommen: Gerät zuordnen, Punkt wählen und \"Pan/Tilt vom Gerät\" drücken, oder von Hand eintragen."
+                };
 
             var targets = points.Select(p => Unit(p.X - head.X, p.Y - head.Y, p.Z - head.Z)).ToArray();
             if (targets.Any(t => t == null))
@@ -99,8 +115,31 @@ namespace UwbPlugin.Core
             var simple = FromVector(best, bestP);
             double simpleRms = Rms(simple, points, targets);
 
-            // 2. scales and lean, as far as the points allow
             double tiltSpread = points.Max(p => p.Tilt) - points.Min(p => p.Tilt);
+
+            // Points on one side of the lamp fit "tilt shifted" and "tilt range wrong" about equally well, but only one of
+            // them is right on the other side. A shift of the zero point is mechanically implausible, a wrong range in the
+            // device description is not: take the range as long as it explains the points nearly as well.
+            bool centred = false;
+            double centre = (head.TiltMin + head.TiltMax) / 2.0;
+            if (Math.Abs(simple.TiltOffset - centre) > PlausibleTiltOffset && tiltSpread >= MinTiltSpread && points.Count >= 3)
+            {
+                var p = (double[])bestP.Clone();
+                p[TILT_OFFSET] = centre;
+                var template = FromVector(best, p);
+                Solve(template, points, targets, p, new[] { PAN_ZERO, TILT_SCALE });
+                var alternative = FromVector(template, p);
+                double alternativeRms = Rms(alternative, points, targets);
+                if (alternativeRms <= Math.Max(1.0, 1.5 * simpleRms))
+                {
+                    simple = alternative;
+                    simpleRms = alternativeRms;
+                    bestP = p;
+                    centred = true;
+                }
+            }
+
+            // 2. scales and lean, as far as the points allow
             double panSpread = points.Max(p => p.Pan) - points.Min(p => p.Pan);
             var active = new List<int> { PAN_ZERO, TILT_OFFSET };
             bool tryTilt = points.Count >= MinPointsForScales && tiltSpread >= MinTiltSpread;
@@ -111,7 +150,7 @@ namespace UwbPlugin.Core
             if (tryMount) { active.Add(MOUNT_X); active.Add(MOUNT_Y); }
 
             var fitted = simple;
-            bool scales = false, mount = false;
+            bool scales = centred, mount = false;
             if (active.Count > 2)
             {
                 var p = (double[])bestP.Clone();

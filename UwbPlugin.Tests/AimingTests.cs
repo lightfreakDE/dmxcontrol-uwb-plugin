@@ -35,6 +35,17 @@ namespace UwbPlugin.Tests
             DeviceOffsets(check);
             MultiPoint(check);
             ZoomFollowsDistance(check);
+            WrongTiltRange(check);
+
+            var noAngles = new HeadConfig { X = 1, Y = 4, Z = 4 };
+            noAngles.Points = new System.Collections.Generic.List<CalibrationPoint>
+            {
+                new CalibrationPoint { X = 2.7, Y = 0.9, Z = 1.5 },
+                new CalibrationPoint { X = 8.4, Y = 2.9, Z = 1.5 },
+            };
+            bool refused = !Calibration.Fit(noAngles).Ok;
+            noAngles.Points.Add(new CalibrationPoint());
+            check(refused && !Calibration.Fit(noAngles).Ok, "calibration: points without pan/tilt and empty points are refused");
         }
 
         private static void RoundTrip(Action<bool, string> check)
@@ -141,6 +152,29 @@ namespace UwbPlugin.Tests
             store.Reset(1);
             var r = store.Get(1);
             check(r.X == 0 && r.Y == 0 && r.Z == 0 && r.Smoothing == 0, "offsets: reset restores the configured values");
+        }
+
+        /// <summary>Real data of a head whose tilt range is larger than the 220 degrees of its description (it hit the ceiling).</summary>
+        private static void WrongTiltRange(Action<bool, string> check)
+        {
+            var head = new HeadConfig { X = 9.1, Y = 24.4, Z = 9, TiltMin = -110, TiltMax = 110, OffsetPan = 90 };
+            head.Points = new System.Collections.Generic.List<CalibrationPoint>
+            {
+                new CalibrationPoint { X = 17.359, Y = 1.932, Z = 1.5, Pan = 23.2, Tilt = -60.26 },
+                new CalibrationPoint { X = 7.021, Y = 0.76, Z = 1.5, Pan = -4.22, Tilt = -58.34 },
+                new CalibrationPoint { X = 10.72, Y = 14.96, Z = 1.5, Pan = 14.76, Tilt = -40.17 },
+            };
+            var fit = Calibration.Fit(head);
+            check(fit.Ok && fit.ScalesFitted && fit.Head.TiltOffset == 0 && fit.Head.TiltScale > 1.18 && fit.Head.TiltScale < 1.3 && fit.Max < 3.5,
+                  "calibration: an implausible tilt shift is recognised as a wrong tilt range");
+
+            bool sameSide = true;
+            foreach (var p in fit.Head.Points)
+            {
+                var aim = Aiming.Aim(fit.Head, new Point3(p.X, p.Y, p.Z));
+                sameSide &= aim.Ok && Math.Abs(aim.Tilt - p.Tilt) < 4 && Math.Abs(aim.Pan - p.Pan) < 5;
+            }
+            check(sameSide, "aim: the head stays on the side it was taught on (no mirrored solution)");
         }
 
         private static void ZoomFollowsDistance(Action<bool, string> check)

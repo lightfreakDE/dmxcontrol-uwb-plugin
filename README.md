@@ -32,14 +32,13 @@ Ob ein Gerät Anker oder Tag ist, wird weiterhin mit der Software von Makerfab f
 
 ## Stand
 
-Ortung, Konfigurationsfenster und andockbare Live-Ansicht liefen in einem Debug-Build von DMXControl mit echter Hardware. Danach wurde das Plugin umgebaut (Oberfläche, Anbindung an Master und Makros); der umgebaute Stand ist gebaut, getestet und außerhalb von DMXControl dargestellt worden, aber **noch nicht in einem laufenden DMXControl geprüft**.
+Version 0.1.0 lief in DMXControl mit echter Hardware: Eine Lampe hat drei Tags einschließlich der Umschaltung gut verfolgt.
 
 Noch **nicht bestätigt**:
 
-- Einlernen mit mehreren Punkten, Zoom-Master (Anlegen, Bereich, Wirkung auf die Lampe), die Übertragung der Winkel auf echte Movingheads und der Ist-Strahl aus den Gerätewerten.
-- Anzeigename der automatisch angelegten Master und das Zurücksetzen der Offsets beim Abschalten des Makros (korrigiert, aber noch nicht in DMXControl nachgeprüft).
+- Zoom-Master (Wirkung auf die Lampe), Einlernen mit 4 und mehr Punkten (Winkelfaktoren, Neigung der Aufhängung) und der Ist-Strahl aus den Gerätewerten.
+- Das Zurücksetzen der Offsets beim Abschalten des Makros.
 - 3D-Berechnung mit echter Hardware.
-- Betrieb in einem installierten (nicht selbst gebauten) DMXControl.
 
 Offener Punkt: Die Executor-Fader des Offset-Makros ruckelten beim Ziehen. Die Werte werden jetzt über die Ereignisse der Makros gelesen statt abgefragt; ob die Fader damit ruhig laufen, ist in DMXControl zu prüfen.
 
@@ -112,7 +111,7 @@ Im Tab **Lampen (3D)**:
 
 1. Lampe anlegen: Name, Position der Lampen-Achse, Tag, "Stehend" falls sie nicht hängt. Die **Zielhöhe** gibt an, auf welche Höhe die Lampen im 2D-Betrieb zielen (z. B. Brusthöhe).
 2. Optional das **Gerät in DMXControl** zuordnen. Daraus liest das Plugin den Pan/Tilt-Bereich und die aktuelle Stellung. Sonst die Bereiche in Grad von Hand eintragen.
-3. **Einlernen:** Die Lampe im Programmer auf eine Stelle richten, an der der Tag liegt (in Zielhöhe), und **Punkt aufnehmen** drücken: Das übernimmt X/Y/Z vom Tag und Pan/Tilt vom Gerät. Mindestens 2 Punkte, besser 5 oder mehr, weit verteilt (nah und fern, links und rechts). Punkte lassen sich in der Tabelle von Hand ändern oder löschen. **Einlernen** rechnet per Ausgleichsrechnung Vorzeichen, Pan-Null und Tilt-Offset; ab 4 Punkten kommen die Winkelfaktoren dazu (falls die Gradangabe des Geräts nicht stimmt), ab 5 die Neigung der Aufhängung. Der Fehler je Punkt und ein Hinweis, was noch fehlt, stehen darunter. Das Ergebnis ist unter "Ergebnis" von Hand korrigierbar.
+3. **Einlernen:** Die Lampe im Programmer auf eine Stelle richten, an der der Tag liegt (in Zielhöhe), und **Punkt aufnehmen** drücken: Das übernimmt X/Y/Z vom Tag und Pan/Tilt vom Gerät. Mindestens 2 Punkte, besser 5 oder mehr, weit verteilt (nah und fern, links und rechts). Punkte lassen sich in der Tabelle von Hand ändern oder löschen. **Einlernen** rechnet per Ausgleichsrechnung Vorzeichen, Pan-Null und Tilt-Offset; ab 4 Punkten kommen die Winkelfaktoren dazu (falls die Gradangabe des Geräts nicht stimmt), ab 5 die Neigung der Aufhängung. Der Fehler je Punkt und ein Hinweis, was noch fehlt, stehen darunter. Das Ergebnis ist unter "Ergebnis" von Hand korrigierbar. Ergibt sich ein Tilt-Offset von mehr als 6° gegenüber der Bereichsmitte, wird stattdessen schon ab 3 Punkten der Tilt-Faktor bestimmt (der Bereich in der Gerätebeschreibung stimmt dann meist nicht). Beim Zielen bleibt die Lampe auf der Tilt-Seite, auf der eingelernt wurde.
 4. **Master anlegen / abgleichen** drücken und den Master `UWB <Lampenname>` in DMXControl auf die Lampe anwenden. Darüber wird das Tracking aktiviert und deaktiviert.
 
 **Offset des Geräts:** DMXControl addiert den "Offset Pan" und "Offset Tilt" des Geräts zum Pan/Tilt-Wert, und der Bereich des Geräts gilt für diese Summe. Das Plugin liest den Offset vom zugeordneten Gerät (ohne Gerät trägst du ihn von Hand ein) und rechnet intern mit den echten Winkeln: Die Werte im Master sind der echte Winkel minus Offset, der Master-Bereich ist der Gerätebereich minus Offset. Wird der Offset nach dem Einlernen in DMXControl geändert, ist kein neues Einlernen nötig. Eine Lampe, die mit einem Offset ungleich 0 eingelernt wurde, vor dieser Änderung aber, muss einmal neu eingelernt werden.

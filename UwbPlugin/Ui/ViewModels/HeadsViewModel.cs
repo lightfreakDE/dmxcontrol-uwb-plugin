@@ -273,7 +273,9 @@ namespace UwbPlugin
             var point = TagPoint(h);
             string tagMessage = CalibrationResult; // set when there is no tag
             bool haveTag = point != null;
+            CalibrationResult = string.Empty;
             var angles = string.IsNullOrEmpty(h.DeviceId) ? null : await DeviceAnglesAsync(h);
+            string deviceMessage = CalibrationResult; // set when the device could not be read
             if (!haveTag && angles == null)
             {
                 CalibrationResult = tagMessage + (string.IsNullOrEmpty(h.DeviceId) ? " Pan/Tilt können von Hand eingetragen werden." : string.Empty);
@@ -291,7 +293,9 @@ namespace UwbPlugin
 
             CalibrationResult = string.Format(CultureInfo.CurrentCulture, "Punkt {0} aufgenommen: {1}, {2}.", h.Points.Count,
                 haveTag ? "Position vom Tag" : "Position fehlt (kein Tag)",
-                angles != null ? "Pan/Tilt vom Gerät" : "Pan/Tilt bitte eintragen");
+                angles != null
+                    ? string.Format(CultureInfo.CurrentCulture, "Pan {0:0.0}° und Tilt {1:0.0}° vom Gerät", point.Pan, point.Tilt)
+                    : "ACHTUNG: Pan/Tilt fehlen und müssen eingetragen werden. " + (string.IsNullOrEmpty(h.DeviceId) ? "Kein Gerät zugeordnet." : deviceMessage));
         }
 
         private void AddEmptyPoint()
