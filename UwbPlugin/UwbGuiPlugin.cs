@@ -19,7 +19,7 @@ namespace UwbPlugin
     /// </summary>
     public class UwbGuiPlugin : GuiPluginBase, IActionProvider
     {
-        private const string PLUGIN_ID = "{7E2B6D1A-3C54-4F0B-9A71-5D8C2E4B90F3}";
+        internal const string PLUGIN_ID = "{7E2B6D1A-3C54-4F0B-9A71-5D8C2E4B90F3}";
         private const string PROVIDER_ID = "UwbTrackingActions";
 
         private static readonly ILumosLog log = LumosLogger.getInstance<UwbGuiPlugin>();
@@ -45,6 +45,7 @@ namespace UwbPlugin
         protected override void startupPlugin()
         {
             var svc = UwbService.Instance;
+            svc.TagInput.Sync(svc.Config.Clone(), true);
             if (svc.Config.AutoStart && !svc.Running)
                 svc.Start();
 

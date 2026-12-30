@@ -3,8 +3,8 @@
     <TargetFramework>net48</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <PlatformTarget>x86</PlatformTarget>
-    <Platforms>x86</Platforms>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Platforms>AnyCPU</Platforms>
     <LangVersion>9</LangVersion>
     <RootNamespace>UwbPlugin</RootNamespace>
     <AssemblyName>UwbPlugin</AssemblyName>

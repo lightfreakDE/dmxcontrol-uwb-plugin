@@ -5,81 +5,43 @@ using System.Globalization;
 using System.Linq;
 using Lumos.GUI.Input.v2;
 using LumosLIB.Kernel.Log;
-using LumosLIB.Kernel;
 using LumosLIB.Tools;
-using LumosProtobuf;
 using LumosProtobuf.Input;
-using org.dmxc.lumos.Kernel.Input.v2;
+using org.dmxc.lumos.Kernel.Input.v2.Nodes;
+using org.dmxc.lumos.Kernel.Input.v2.PluginNodes;
 using UwbPlugin.Core;
 
 namespace UwbPlugin
 {
     /// <summary>
-    /// One numeric input per head in the Input Assignment of DMXControl ("UWB Tag &lt;head name&gt;"): whatever is wired to it
-    /// (executor, master, cue list ...) chooses the tag the head follows. Without a value the tag of the configuration applies.
+    /// The node type "UWB Head" in the Input Assignment of DMXControl. Each head is one element of the type: the input "Tag" chooses the tag the head
+    /// follows (wire an executor, a master, a cue list ... to it), the output "Active tag" returns the tag it follows now.
+    /// Without a value at the input the tag of the configuration applies.
     /// </summary>
     public sealed class HeadTagInput
     {
         public const string CATEGORY = "UWB";
-        private const string ID_PREFIX = "UWB/Tag/";
+        public const string TYPE_ID = "Head";
+        public const string TAG_PORT_ID = "Tag";
+        public const string ACTIVE_TAG_PORT_ID = "ActiveTag";
+
+        /// <summary>-1 at the input or the output: the head follows no tag.</summary>
+        public const int NO_TAG = -1;
+
+        /// <summary>The module accepts tag IDs 0 to 63 (see ModuleSettings), so this is the range of the input.</summary>
+        public const int MAX_TAG = 63;
+
+        /// <summary>The sinks of the first versions of the plugin ("UWB/Tag/" + head key): projects with them are converted into the node.</summary>
+        private const string LEGACY_SINK_PREFIX = "UWB/Tag/";
 
         private static readonly ILumosLog log = LumosLogger.getInstance<HeadTagInput>();
 
-        private sealed class TagSink : AbstractInputSink
-        {
-            private readonly Action<string, int?> set;
-            private int max;
-
-            private string headName;
-
-            public TagSink(string headId, string headName, int max, Action<string, int?> set)
-                : base(ID_PREFIX + headId, "UWB Tag " + headName, ParameterCategoryTools.FromName(CATEGORY))
-            {
-                HeadId = headId;
-                this.headName = headName;
-                this.max = max;
-                this.set = set;
-            }
-
-            public string HeadId { get; }
-
-            protected override string DisplayNameHook() => "UWB Tag " + headName;
-
-            /// <summary>The head was renamed: the input keeps its ID (and so its wiring) and only changes its name.</summary>
-            public void Rename(string name)
-            {
-                if (name == headName) return;
-                headName = name;
-                OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(DisplayName)));
-            }
-
-            public int MaxTag
-            {
-                get => max;
-                set
-                {
-                    if (value == max) return;
-                    max = value;
-                    OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(Max)));
-                }
-            }
-
-            public override EWellKnownInputType AutoGraphIOType => EWellKnownInputType.Numeric;
-            public override object Min => 0d;
-            public override object Max => (double)max;
-
-            public override bool UpdateValue(object newValue)
-            {
-                if (!LumosTools.TryConvertToDouble(newValue, out double d) || double.IsNaN(d))
-                    return false;
-                set(HeadId, d < 0 ? (int?)null : (int)Math.Round(d));
-                return true;
-            }
-        }
-
         private readonly UwbService svc;
-        private readonly ConcurrentDictionary<string, TagSink> sinks = new ConcurrentDictionary<string, TagSink>();
         private readonly ConcurrentDictionary<string, int?> chosen = new ConcurrentDictionary<string, int?>();
+        private readonly Dictionary<string, int> published = new Dictionary<string, int>();
+        private IPluginNodeType type;
+        private string elementsSignature;
+        private HashSet<string> elementIds = new HashSet<string>();
         private DateTime lastSync = DateTime.MinValue;
 
         internal HeadTagInput(UwbService svc)
@@ -93,75 +55,120 @@ namespace UwbPlugin
         /// <summary>The tag the head follows now: the chosen one, else the one of the configuration.</summary>
         public int EffectiveTag(HeadConfig head) => !string.IsNullOrEmpty(head.Id) && chosen.TryGetValue(head.Id, out int? t) ? (t ?? -1) : head.TagId;
 
-        private void Set(string headId, int? tag)
+        private static NodeTypeBuilder CreateBuilder()
         {
-            chosen[headId] = tag;
-            log.Debug("UWB: head {0} follows tag {1} (input assignment)", headId, tag?.ToString(CultureInfo.InvariantCulture) ?? "none");
+            return NodeTypeBuilder.Create(UwbGuiPlugin.PLUGIN_ID, TYPE_ID, "UWB Kopf")
+                .WithCategory(CATEGORY)
+                .WithDescription("Ein Moving Head, der einem UWB-Tag folgt: Der Eingang wählt den Tag (0 bis 63, -1 = keiner), der Ausgang nennt den Tag, dem der Kopf gerade folgt")
+                .WithVersion(2)
+                .AddInput(TAG_PORT_ID, "Tag", EWellKnownInputType.Numeric, (double)NO_TAG, (double)MAX_TAG, step: 1.0, valueType: typeof(int),
+                    description: "Tag-ID, dem die Lampe folgt; -1 = kein Tag")
+                .AddOutput(ACTIVE_TAG_PORT_ID, "Aktiver Tag", EWellKnownInputType.Numeric, (double)NO_TAG, (double)MAX_TAG)
+                // the sinks of the first versions: one per head, the rest of the ID is the key of the head
+                .AddLegacyMappingPrefix(LEGACY_SINK_PREFIX, true, TAG_PORT_ID);
         }
 
-        /// <summary>Creates / removes the inputs so that they match the heads (cheap, called from the output loop).</summary>
-        public void Sync(UwbConfig cfg)
+        private void OnInput(object sender, PluginNodeInputEventArgs args)
+        {
+            if (args.PortID != TAG_PORT_ID)
+                return;
+            if (!LumosTools.TryConvertToDouble(args.Value, out double d) || double.IsNaN(d))
+                return;
+
+            int? tag = d < 0 ? (int?)null : (int)Math.Min(MAX_TAG, Math.Round(d));
+            chosen[args.ElementID] = tag;
+            log.Debug("UWB: head {0} follows tag {1} (input assignment)", args.ElementID, tag?.ToString(CultureInfo.InvariantCulture) ?? "none");
+        }
+
+        /// <summary>Registers the node type, keeps its elements (the heads) up to date and reports the active tags. Cheap: called from the output loop.</summary>
+        public void Sync(UwbConfig cfg, bool force = false)
         {
             var now = DateTime.UtcNow;
-            if ((now - lastSync).TotalSeconds < 2)
-                return;
-            lastSync = now;
+            bool due = force || (now - lastSync).TotalSeconds >= 2;
+            if (due)
+            {
+                lastSync = now;
+                try
+                {
+                    SyncType(cfg);
+                }
+                catch (Exception e)
+                {
+                    log.Warn("UWB: unable to register the node type: {0}", e.Message);
+                }
+            }
 
             try
             {
-                // old configurations and new heads get their fixed key; it has to be stored, or the wiring would be lost
-                bool assigned = false;
-                foreach (var live in svc.Config.Heads.ToList().Where(h => string.IsNullOrEmpty(h.Id)))
-                {
-                    live.Id = Guid.NewGuid().ToString("N");
-                    assigned = true;
-                }
-                if (assigned)
-                {
-                    svc.SaveAssignment();
-                    return;
-                }
-
-                var heads = cfg.Heads.Where(h => h.Enabled && !string.IsNullOrEmpty(h.Id) && !string.IsNullOrWhiteSpace(h.Name)).ToDictionary(h => h.Id, h => h.Name);
-                var names = new HashSet<string>(heads.Keys);
-                int max = Math.Max(1, cfg.Tags.Select(t => t.TagId).DefaultIfEmpty(1).Max());
-                var manager = InputManager.getInstance();
-
-                foreach (var kv in heads)
-                {
-                    if (sinks.TryGetValue(kv.Key, out TagSink existing))
-                    {
-                        existing.MaxTag = max;
-                        existing.Rename(kv.Value);
-                    }
-                    else
-                    {
-                        var sink = new TagSink(kv.Key, kv.Value, max, Set);
-                        if (manager.RegisterSink(sink))
-                            sinks[kv.Key] = sink;
-                    }
-                }
-
-                foreach (var gone in sinks.Keys.Where(k => !names.Contains(k)).ToList())
-                {
-                    if (sinks.TryRemove(gone, out TagSink s))
-                        manager.UnregisterSink(s);
-                    chosen.TryRemove(gone, out int? _);
-                }
+                PublishActiveTags(cfg);
             }
             catch (Exception e)
             {
-                log.Warn("UWB: unable to register the tag inputs: {0}", e.Message);
+                log.Debug("UWB: unable to report the active tags: {0}", e.Message);
             }
         }
 
-        /// <summary>For the UI: what the input of this head does.</summary>
+        private void SyncType(UwbConfig cfg)
+        {
+            // old configurations and new heads get their fixed key; it has to be stored, or the wiring would be lost
+            bool assigned = false;
+            foreach (var live in svc.Config.Heads.ToList().Where(h => string.IsNullOrEmpty(h.Id)))
+            {
+                live.Id = Guid.NewGuid().ToString("N");
+                assigned = true;
+            }
+            if (assigned)
+            {
+                svc.SaveAssignment();
+                return;
+            }
+
+            var heads = cfg.Heads.Where(h => h.Enabled && !string.IsNullOrEmpty(h.Id) && !string.IsNullOrWhiteSpace(h.Name)).ToList();
+
+            if (type == null)
+            {
+                type = InputManager.getInstance().RegisterPluginNodeType(CreateBuilder());
+                type.InputChanged += OnInput;
+                elementsSignature = null;
+            }
+
+            string signature = string.Join("|", heads.Select(h => h.Id + "=" + h.Name));
+            if (signature != elementsSignature)
+            {
+                // a renamed head keeps its element ID and so its wiring: only its name changes
+                type.SetElements(heads.Select(h => new NodeElement(h.Id, h.Name, CATEGORY, null)).ToList());
+                elementIds = new HashSet<string>(heads.Select(h => h.Id));
+                elementsSignature = signature;
+                published.Clear();
+            }
+
+            foreach (var gone in chosen.Keys.Where(k => !elementIds.Contains(k)).ToList())
+                chosen.TryRemove(gone, out int? _);
+        }
+
+        private void PublishActiveTags(UwbConfig cfg)
+        {
+            var current = type;
+            if (current == null)
+                return;
+
+            foreach (var head in cfg.Heads.Where(h => h.Enabled && !string.IsNullOrEmpty(h.Id) && elementIds.Contains(h.Id)))
+            {
+                int tag = EffectiveTag(head);
+                if (published.TryGetValue(head.Id, out int last) && last == tag)
+                    continue;
+                current.SetOutputValue(head.Id, ACTIVE_TAG_PORT_ID, (double)tag);
+                published[head.Id] = tag;
+            }
+        }
+
+        /// <summary>For the UI: what the node of this head does.</summary>
         public string Status(HeadConfig head)
         {
-            if (string.IsNullOrEmpty(head.Id) || !sinks.ContainsKey(head.Id))
-                return "Eingang noch nicht angemeldet";
+            if (string.IsNullOrEmpty(head.Id) || type == null || !elementIds.Contains(head.Id))
+                return "Node noch nicht angemeldet";
             if (!chosen.TryGetValue(head.Id, out int? t))
-                return "Eingang \"UWB Tag " + head.Name + "\" bereit (Eingangszuweisung), bisher kein Wert: gilt Tag " + head.TagId;
+                return "Node \"UWB Kopf\" mit Element \"" + head.Name + "\" bereit (Eingangszuweisung), bisher kein Wert: gilt Tag " + head.TagId;
             return t.HasValue ? "Per Eingangszuweisung: folgt Tag " + t.Value : "Per Eingangszuweisung: folgt keinem Tag";
         }
     }

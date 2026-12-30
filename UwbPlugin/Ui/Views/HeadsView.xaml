@@ -54,7 +54,7 @@
 
                 <StackPanel IsEnabled="{Binding HasSelection}">
                     <TextBlock Style="{StaticResource Hint}" Margin="4,0,0,6" Text="{Binding TagInputStatus}"
-                               ToolTip="In der Eingangszuweisung von DMXControl gibt es für jede Lampe den Eingang 'UWB Tag &lt;Lampenname&gt;' (Kategorie UWB). Der Wert wählt die Tag-ID; ein negativer Wert heißt: kein Tag."/>
+                               ToolTip="In der Eingangszuweisung von DMXControl gibt es den Node 'UWB Kopf' (Kategorie UWB). Dort wählst du die Lampe, der Eingang 'Tag' wählt die Tag-ID; ein negativer Wert heißt: kein Tag."/>
                     <GroupBox Header="Position der Lampen-Achse [m]">
                         <WrapPanel>
                             <TextBlock Style="{StaticResource Label}" Text="X"/>

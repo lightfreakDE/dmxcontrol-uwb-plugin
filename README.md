@@ -2,7 +2,7 @@
 
 GUI-Plugin für DMXControl 3.3, das Messdaten von **Makerfab MaUWB Direct** (DW3000) einliest, daraus die Position der Tags im Raum berechnet und damit **Movingheads** nachführt: Es berechnet für jede Lampe die Zielwinkel und schreibt sie in einen eigenen Position-Master. Positionsmapping oder ein zusätzliches HAL-Gerät sind dafür nicht nötig.
 
-Ob ein Gerät Anker oder Tag ist, wird weiterhin mit der Software von Makerfab festgelegt. Das Plugin liest die `AT+RANGE`-Zeilen eines per USB angeschlossenen Ankers. Entwickelt mit Firmware `v01_01_006`, Hardware `v01_03_000`.
+Ob ein Gerät Anker oder Tag ist, lässt sich im Tab "Gerät" einstellen; geflasht wird weiterhin mit den Werkzeugen von Makerfab. Das Plugin liest die `AT+RANGE`-Zeilen eines per USB angeschlossenen Ankers. Entwickelt mit Firmware `v01_01_006`, Hardware `v01_03_000`.
 
 ## Funktionen
 
@@ -42,10 +42,14 @@ Noch **nicht bestätigt**:
 
 Offener Punkt: Die Executor-Fader des Offset-Makros ruckelten beim Ziehen. Die Werte werden jetzt über die Ereignisse der Makros gelesen statt abgefragt; ob die Fader damit ruhig laufen, ist in DMXControl zu prüfen.
 
+## Gerät als Tag oder Anker konfigurieren
+
+Im Tab **Gerät** den COM-Port des per USB angeschlossenen Moduls wählen und **Auslesen**. Rolle (Tag oder Anker) und Nummer einstellen und **Schreiben und speichern** drücken: Das Plugin schickt `AT+SETCFG` (und bei Änderung `AT+SETCAP`), `AT+SAVE` und `AT+RESTART` und liest die Werte zur Kontrolle zurück. Datenrate, Filter und Kapazität müssen auf allen Geräten gleich sein. Läuft auf dem Board ein eigenes Programm, das die Einstellungen beim Start setzt oder keine AT-Befehle durchreicht, muss es neu geflasht werden. Die Befehle folgen dem AT-Handbuch V1.1.1; mit echter Hardware ist diese Funktion noch nicht geprüft.
+
 ## Voraussetzungen
 
 - Windows, Visual Studio oder .NET SDK mit Unterstützung für `net48`
-- DMXControl 3.3.2 oder neuer, gegen dessen Assemblies das Plugin kompiliert wird (x86)
+- DMXControl 3.3.2 oder neuer, gegen dessen Assemblies das Plugin kompiliert wird (AnyCPU, läuft in der 32- und der 64-Bit-GUI)
 - Für den normalen Build ein gebautes DMXControl (Debug) in einem Nachbarordner: `..\lumos-git\Lumos\LumosGUI\bin\Debug`, relativ zum Wurzelordner dieses Repos. Mit der Umgebungsvariable `DMXC_BIN` oder `/p:DmxcBin=...` (Pfad mit abschließendem Backslash) lässt sich das ändern.
 
 ## Bauen und installieren
@@ -116,7 +120,7 @@ Im Tab **Lampen (3D)**:
 
 **Offset des Geräts:** DMXControl addiert den "Offset Pan" und "Offset Tilt" des Geräts zum Pan/Tilt-Wert, und der Bereich des Geräts gilt für diese Summe. Das Plugin liest den Offset vom zugeordneten Gerät (ohne Gerät trägst du ihn von Hand ein) und rechnet intern mit den echten Winkeln: Die Werte im Master sind der echte Winkel minus Offset, der Master-Bereich ist der Gerätebereich minus Offset. Wird der Offset nach dem Einlernen in DMXControl geändert, ist kein neues Einlernen nötig. Eine Lampe, die mit einem Offset ungleich 0 eingelernt wurde, vor dieser Änderung aber, muss einmal neu eingelernt werden.
 
-**Tag per Eingangszuweisung wechseln:** Für jede aktive Lampe meldet das Plugin in der Eingangszuweisung von DMXControl den Eingang `UWB Tag <Lampenname>` (Kategorie "UWB") an. Verdrahte darauf eine Quelle, zum Beispiel einen Executor-Fader, eine Taste oder einen Master, den eine Cuelist setzt. Der Wert wählt die Tag-ID (0 bis zur höchsten Tag-ID, gerundet); ein negativer Wert heißt "kein Tag". Bis der erste Wert ankommt, gilt der "Standard-Tag" aus der Lampenliste; die Spalte "Folgt Tag" zeigt live, welchen Tag die Lampe gerade verfolgt. Das Einlernen per "Punkt aufnehmen" nutzt den gerade gewählten Tag. Jede Lampe hat einen festen Schlüssel, der in der Konfiguration gespeichert wird; beim Umbenennen ändert sich nur der Anzeigename des Eingangs, die Verdrahtung bleibt. Alte Konfigurationen bekommen den Schlüssel beim ersten Start; die Verdrahtung ist ab dann stabil. Noch nicht in DMXControl geprüft.
+**Tag per Eingangszuweisung wechseln:** Das Plugin meldet in der Eingangszuweisung von DMXControl den Node-Typ "UWB Kopf" (Kategorie "UWB") an. Jede aktive Lampe ist ein Element dieses Typs: Im Node wählst du die Lampe. Der Eingang "Tag" wählt die Tag-ID (ganze Zahl von 0 bis 63; -1 heißt "kein Tag"), verdrahte darauf eine Quelle, zum Beispiel einen Executor-Fader, eine Taste oder einen Master, den eine Cuelist setzt. Der Ausgang "Aktiver Tag" nennt den Tag, dem die Lampe gerade folgt (-1 = keiner). Bis der erste Wert ankommt, gilt der "Standard-Tag" aus der Lampenliste; die Spalte "Folgt Tag" zeigt live, welchen Tag die Lampe verfolgt. Das Einlernen per "Punkt aufnehmen" nutzt den gerade gewählten Tag. Jede Lampe hat einen festen Schlüssel in der Konfiguration; beim Umbenennen ändert sich nur der Name des Elements, die Verdrahtung bleibt. Der Node braucht eine DMXControl-Version mit Plugin-Node-Typen (3.4); in älteren Versionen gab es dafür einen einzelnen Eingang pro Lampe. Projekte mit diesen alten Eingängen ("UWB Tag <Lampe>") wandelt DMXControl beim Laden in den Node um, sobald das Plugin läuft. Noch nicht in DMXControl geprüft.
 
 **Zoom nach Entfernung:** Bei der Lampe "Zoom folgt der Entfernung" aktivieren und den gewünschten Lichtfleck (Durchmesser in m) und den Zoomwinkel-Bereich der Lampe angeben (wird vom Gerät übernommen, sofern zugeordnet). Das Plugin legt den Parameter-Master `UWB Zoom <Lampenname>` an und schreibt den Winkel hinein, der den Lichtfleck konstant hält (Winkel = 2·atan(Durchmesser/2/Entfernung)). Diesen Master in DMXControl auf den Zoom der Lampe anwenden. Ist der Fleck mit dem Zoombereich nicht zu halten, bleibt der Zoom am Anschlag. Dieser Teil ist nur mit dem Rechenkern getestet, nicht in DMXControl.
 
