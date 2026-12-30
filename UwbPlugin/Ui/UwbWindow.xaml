@@ -70,6 +70,9 @@
             <TabItem Header="Einstellungen">
                 <local:SettingsView DataContext="{Binding Settings}"/>
             </TabItem>
+            <TabItem Header="Gerät">
+                <local:DeviceView DataContext="{Binding Device}"/>
+            </TabItem>
             <TabItem Header="Rohdaten">
                 <local:LogView DataContext="{Binding Log}"/>
             </TabItem>

@@ -36,6 +36,7 @@ namespace UwbPlugin.Tests
             MultiPoint(check);
             ZoomFollowsDistance(check);
             WrongTiltRange(check);
+            ModuleConfiguration(check);
 
             var noAngles = new HeadConfig { X = 1, Y = 4, Z = 4 };
             noAngles.Points = new System.Collections.Generic.List<CalibrationPoint>
@@ -152,6 +153,95 @@ namespace UwbPlugin.Tests
             store.Reset(1);
             var r = store.Get(1);
             check(r.X == 0 && r.Y == 0 && r.Z == 0 && r.Smoothing == 0, "offsets: reset restores the configured values");
+        }
+
+        /// <summary>A module as the AT command manual describes it, with range reports in between.</summary>
+        private sealed class FakeModule : IModuleLink
+        {
+            private readonly System.Collections.Generic.Queue<string> answers = new System.Collections.Generic.Queue<string>();
+            public System.Collections.Generic.List<string> Received = new System.Collections.Generic.List<string>();
+            public string Config = "0,0,1,1", Capacity = "10,10,0";
+            private string savedConfig = "0,0,1,1";
+            public bool ForgetsOnRestart, RejectsConfig, Silent;
+
+            public void WriteLine(string line)
+            {
+                Received.Add(line);
+                if (Silent) return;
+                answers.Enqueue("AT+RANGE=tid:0,mask:07,seq:1,range:(1,2,3,0,0,0,0,0),ancid:(0,1,2,-1,-1,-1,-1,-1)");
+                if (line == "AT+GETCFG?") answers.Enqueue("AT+GETCFG=" + Config);
+                else if (line == "AT+GETCAP?") answers.Enqueue("AT+GETCAP=" + Capacity);
+                else if (line == "AT+GETVER?") answers.Enqueue("AT+GETVER=software:v01_00_000,hardware:v01_03_000");
+                else if (line.StartsWith("AT+SETCFG="))
+                {
+                    if (RejectsConfig) { answers.Enqueue("ERR"); return; }
+                    Config = line.Substring(10);
+                    answers.Enqueue("OK");
+                }
+                else if (line.StartsWith("AT+SETCAP=")) { Capacity = line.Substring(10); answers.Enqueue("OK"); }
+                else if (line == "AT+SAVE") { savedConfig = Config; answers.Enqueue("OK"); }
+                else answers.Enqueue("OK");
+            }
+
+            public string ReadLine(int timeoutMs)
+            {
+                if (answers.Count > 0) return answers.Dequeue();
+                System.Threading.Thread.Sleep(Math.Min(timeoutMs, 5));
+                return null;
+            }
+
+            public void Restarted()
+            {
+                answers.Clear();
+                Config = ForgetsOnRestart ? "0,0,1,1" : savedConfig;
+            }
+        }
+
+        private static void ModuleConfiguration(Action<bool, string> check)
+        {
+            var module = new FakeModule();
+            var configurator = new ModuleConfigurator(module) { TimeoutMs = 100, RestartAttempts = 2 };
+
+            var read = configurator.Read();
+            check(read.Id == 0 && read.Role == 0 && read.Rate == 1 && read.Capacity == 10 && read.Version.StartsWith("software"),
+                  "module: settings are read between range reports");
+
+            var wanted = read.Copy();
+            wanted.Id = 2;
+            module.Received.Clear();
+            var after = configurator.Write(wanted, read);
+            check(after.Id == 2 && string.Join(" ", module.Received.GetRange(0, 3)) == "AT+SETCFG=2,0,1,1 AT+SAVE AT+RESTART",
+                  "module: set, save, restart and read back (capacity untouched when unchanged)");
+
+            wanted.Role = (int)EModuleRole.Anchor;
+            wanted.Id = 3;
+            wanted.Capacity = 20;
+            module.Received.Clear();
+            configurator.Write(wanted, after);
+            check(module.Received.Contains("AT+SETCFG=3,1,1,1") && module.Received.Contains("AT+SETCAP=20,10,0"), "module: anchor and a changed capacity are written");
+
+            bool Fails(Action action)
+            {
+                try { action(); return false; }
+                catch (ModuleException) { return true; }
+            }
+
+            wanted.Id = 8; // anchors 0..7
+            module.Received.Clear();
+            check(Fails(() => configurator.Write(wanted, read)) && module.Received.Count == 0, "module: invalid values are not sent");
+            var tag = read.Copy();
+            tag.Id = 12; // capacity 10
+            check(tag.Validate() != null, "module: a tag number above the capacity is refused");
+
+            tag.Id = 4;
+            module.ForgetsOnRestart = true;
+            check(Fails(() => configurator.Write(tag, read)), "module: values that are lost after the restart are reported");
+            module.ForgetsOnRestart = false;
+            module.RejectsConfig = true;
+            module.Received.Clear();
+            check(Fails(() => configurator.Write(tag, read)) && !module.Received.Contains("AT+SAVE"), "module: a rejected command stops before saving");
+            module.Silent = true;
+            check(Fails(() => configurator.Read()), "module: a silent port is reported");
         }
 
         /// <summary>Real data of a head whose tilt range is larger than the 220 degrees of its description (it hit the ceiling).</summary>

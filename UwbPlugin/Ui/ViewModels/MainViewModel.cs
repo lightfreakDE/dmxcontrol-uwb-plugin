@@ -42,6 +42,7 @@ namespace UwbPlugin
             Heads = new HeadsViewModel(svc, Report);
             Settings = new SettingsViewModel(svc);
             Log = new LogViewModel(svc);
+            Device = new DeviceViewModel(svc);
 
             StartStopCommand = new RelayCommand(StartStop);
             SaveCommand = new RelayCommand(Save);
@@ -62,6 +63,7 @@ namespace UwbPlugin
         public HeadsViewModel Heads { get; }
         public SettingsViewModel Settings { get; }
         public LogViewModel Log { get; }
+        public DeviceViewModel Device { get; }
 
         public string[] Ports { get => ports; private set => SetProperty(ref ports, value); }
         public string PortName { get => svc.Config.PortName; set { svc.Config.PortName = value; InvokePropertyChanged(); } }
